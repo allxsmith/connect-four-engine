@@ -392,7 +392,7 @@ impl Engine {
         let mut n = 0;
         let mut bits = candidates;
         while bits != 0 {
-            let cell = bits & bits.wrapping_neg();
+            let cell = 1u128 << bits.trailing_zeros();
             bits ^= cell;
             let col = geo.col_of(cell.trailing_zeros() as usize);
             let key = if col as u8 == tt_move {
