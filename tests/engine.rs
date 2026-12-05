@@ -1,0 +1,447 @@
+use c4engine::board::{parse_moves, Board, Color, Geometry};
+use c4engine::opening::{
+    balanced_opening, choose_action, decide_swap, Action, Game, OpeningRule, Outcome, Seat,
+};
+use c4engine::search::{Engine, Limits, MATE};
+use c4engine::selfplay::{play_game, Rng};
+use std::collections::HashMap;
+
+// ---------------------------------------------------------------------------
+// A deliberately simple array board, used as the reference for the bitboards.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct Naive {
+    rows: usize,
+    cols: usize,
+    cells: Vec<Option<Color>>, // row-major, row 0 at the bottom
+    plies: usize,
+}
+
+impl Naive {
+    fn new(g: Geometry) -> Naive {
+        Naive {
+            rows: g.rows,
+            cols: g.cols,
+            cells: vec![None; g.rows * g.cols],
+            plies: 0,
+        }
+    }
+    fn at(&self, r: usize, c: usize) -> Option<Color> {
+        self.cells[r * self.cols + c]
+    }
+    fn height(&self, c: usize) -> usize {
+        (0..self.rows)
+            .take_while(|&r| self.at(r, c).is_some())
+            .count()
+    }
+    fn legal(&self) -> Vec<usize> {
+        (0..self.cols)
+            .filter(|&c| self.height(c) < self.rows)
+            .collect()
+    }
+    fn side(&self) -> Color {
+        if self.plies.is_multiple_of(2) {
+            Color::Red
+        } else {
+            Color::Yellow
+        }
+    }
+    fn play(&mut self, c: usize) {
+        let h = self.height(c);
+        let s = self.side();
+        self.cells[h * self.cols + c] = Some(s);
+        self.plies += 1;
+    }
+    fn four_through(&self, r: usize, c: usize, who: Color) -> bool {
+        for (dr, dc) in [(0i32, 1i32), (1, 0), (1, 1), (1, -1)] {
+            let mut n = 1;
+            for sign in [-1i32, 1] {
+                let (mut rr, mut cc) = (r as i32 + dr * sign, c as i32 + dc * sign);
+                while rr >= 0
+                    && cc >= 0
+                    && (rr as usize) < self.rows
+                    && (cc as usize) < self.cols
+                    && self.at(rr as usize, cc as usize) == Some(who)
+                {
+                    n += 1;
+                    rr += dr * sign;
+                    cc += dc * sign;
+                }
+            }
+            if n >= 4 {
+                return true;
+            }
+        }
+        false
+    }
+    fn won(&self, who: Color) -> bool {
+        (0..self.rows).any(|r| {
+            (0..self.cols).any(|c| self.at(r, c) == Some(who) && self.four_through(r, c, who))
+        })
+    }
+    /// Empty cells that would complete four for `who`.
+    fn threat_cells(&self, who: Color) -> Vec<(usize, usize)> {
+        let mut v = vec![];
+        for r in 0..self.rows {
+            for c in 0..self.cols {
+                if self.at(r, c).is_none() && self.four_through(r, c, who) {
+                    v.push((r, c));
+                }
+            }
+        }
+        v
+    }
+    fn full(&self) -> bool {
+        self.plies == self.rows * self.cols
+    }
+}
+
+/// Exact value by plain minimax with memo: same scale as the engine
+/// (a win on ply k scores MATE - k from the winner's side).
+fn naive_value(b: &Naive, memo: &mut HashMap<Vec<Option<Color>>, i32>) -> i32 {
+    if let Some(&v) = memo.get(&b.cells) {
+        return v;
+    }
+    if b.full() {
+        return 0;
+    }
+    let me = b.side();
+    let mut best = i32::MIN;
+    for c in b.legal() {
+        let mut nb = b.clone();
+        nb.play(c);
+        let s = if nb.won(me) {
+            MATE - nb.plies as i32
+        } else if nb.full() {
+            0
+        } else {
+            -naive_value(&nb, memo)
+        };
+        best = best.max(s);
+    }
+    memo.insert(b.cells.clone(), best);
+    best
+}
+
+fn all_test_sizes() -> Vec<Geometry> {
+    let mut v = Geometry::bga_sizes().to_vec();
+    v.push(Geometry::new(4, 4).unwrap());
+    v.push(Geometry::new(5, 6).unwrap());
+    v.push(Geometry::new(10, 7).unwrap());
+    v.push(Geometry::new(7, 10).unwrap());
+    v
+}
+
+// ---------------------------------------------------------------------------
+// Board and move generation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn perft_classic_board_matches_known_counts() {
+    let b = Board::new(Geometry::classic());
+    let known = [7u64, 49, 343, 2401, 16807, 117649, 823536, 5673234];
+    for (d, &n) in known.iter().enumerate() {
+        assert_eq!(c4engine::perft(&b, d as u32 + 1), n, "perft {}", d + 1);
+    }
+}
+
+#[test]
+fn bitboard_agrees_with_reference_on_random_games_for_every_size() {
+    let mut rng = Rng::new(2026);
+    for geo in all_test_sizes() {
+        for _ in 0..300 {
+            let mut b = Board::new(geo);
+            let mut n = Naive::new(geo);
+            loop {
+                let legal = b.legal_moves();
+                assert_eq!(legal, n.legal(), "{geo} legal moves");
+                for who in [Color::Red, Color::Yellow] {
+                    let mut ours: Vec<(usize, usize)> = vec![];
+                    let t = b.threats(who);
+                    for r in 0..geo.rows {
+                        for c in 0..geo.cols {
+                            if t & geo.bit(r, c) != 0 {
+                                ours.push((r, c));
+                            }
+                        }
+                    }
+                    assert_eq!(ours, n.threat_cells(who), "{geo} threat cells\n{b}");
+                }
+                if legal.is_empty() {
+                    break;
+                }
+                let c = legal[rng.below(legal.len())];
+                assert_eq!(b.is_winning_move(c), {
+                    let mut x = n.clone();
+                    x.play(c);
+                    x.won(n.side())
+                });
+                b.play(c);
+                n.play(c);
+                assert_eq!(b.has_won(Color::Red), n.won(Color::Red), "{geo}\n{b}");
+                assert_eq!(b.has_won(Color::Yellow), n.won(Color::Yellow), "{geo}\n{b}");
+                if b.winner().is_some() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hash_is_incremental_and_mirror_symmetric() {
+    let geo = Geometry::new(9, 9).unwrap();
+    let a = Board::from_moves(geo, &[4, 3, 2, 8]).unwrap();
+    let b = Board::from_moves(geo, &[2, 8, 4, 3]).unwrap(); // same discs, other order
+    assert_eq!(a.hash(), b.hash());
+    let m = Board::from_moves(geo, &[4, 5, 6, 0]).unwrap(); // mirror of a
+    assert_eq!(a.mirrored().hash(), m.hash());
+    assert_eq!(a.symmetric_hash(), m.symmetric_hash());
+    assert_ne!(a.hash(), m.hash());
+}
+
+#[test]
+fn parse_sizes_and_moves() {
+    assert_eq!(
+        Geometry::parse("6x7").unwrap(),
+        Geometry { rows: 6, cols: 7 }
+    );
+    assert_eq!(
+        Geometry::parse("10X10").unwrap(),
+        Geometry { rows: 10, cols: 10 }
+    );
+    assert!(Geometry::parse("11x7").is_err());
+    assert_eq!(parse_moves("4455").unwrap(), vec![3, 3, 4, 4]);
+    assert_eq!(parse_moves("10, 1,5").unwrap(), vec![9, 0, 4]);
+    assert!(parse_moves("40").is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Search correctness
+// ---------------------------------------------------------------------------
+
+#[test]
+fn search_matches_exact_minimax_on_endgames() {
+    let mut rng = Rng::new(99);
+    let geo = Geometry::classic();
+    let mut engine = Engine::new(geo, Default::default(), 8);
+    let mut checked = 0;
+    while checked < 120 {
+        // Random game down to 8-13 empty cells, with nobody having won.
+        let target = geo.cells() - 8 - rng.below(6);
+        let mut b = Board::new(geo);
+        let mut n = Naive::new(geo);
+        let mut ok = true;
+        while (b.plies() as usize) < target {
+            let legal = b.legal_moves();
+            let c = legal[rng.below(legal.len())];
+            b.play(c);
+            n.play(c);
+            if b.winner().is_some() {
+                ok = false;
+                break;
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let exact = naive_value(&n, &mut HashMap::new());
+        engine.clear();
+        let info = engine.solve(&b);
+        assert_eq!(info.score, exact, "position:\n{b}");
+        assert!(info.solved);
+        // The chosen move must achieve the value.
+        let mv = info.best_move.unwrap();
+        let mut after = n.clone();
+        after.play(mv);
+        let got = if after.won(n.side()) {
+            MATE - after.plies as i32
+        } else if after.full() {
+            0
+        } else {
+            -naive_value(&after, &mut HashMap::new())
+        };
+        assert_eq!(
+            got,
+            exact,
+            "best move {} does not keep the value\n{b}",
+            mv + 1
+        );
+        checked += 1;
+    }
+}
+
+#[test]
+fn solves_small_boards_like_brute_force() {
+    // Full solves from the empty board: 4x4 and 4x5 (rows x columns).
+    for (r, c) in [(4, 4), (4, 5), (5, 4)] {
+        let geo = Geometry::new(r, c).unwrap();
+        let exact = naive_value(&Naive::new(geo), &mut HashMap::new());
+        let mut e = Engine::new(geo, Default::default(), 16);
+        let info = e.solve(&Board::new(geo));
+        assert_eq!(info.score, exact, "{geo}");
+        assert_eq!(exact, 0, "{geo} is a known draw");
+    }
+}
+
+#[test]
+fn takes_an_immediate_win() {
+    let geo = Geometry::classic();
+    let b = Board::from_moves(geo, &parse_moves("121212").unwrap()).unwrap();
+    let info = Engine::with_defaults(geo).search(&b, Limits::depth(4));
+    assert_eq!(info.best_move, Some(0));
+    assert_eq!(info.score, MATE - 7);
+}
+
+#[test]
+fn blocks_an_immediate_threat() {
+    let geo = Geometry::new(9, 9).unwrap();
+    // Red has three in column 1; Yellow must block.
+    let b = Board::from_moves(geo, &parse_moves("15191").unwrap()).unwrap();
+    assert_eq!(b.side_to_move(), Color::Yellow);
+    let info = Engine::with_defaults(geo).search(&b, Limits::depth(6));
+    assert_eq!(info.best_move, Some(0));
+}
+
+#[test]
+fn finds_the_bottom_row_double_threat() {
+    // 4,4,5,5: Red plays 3 (or 6) and threatens both ends of the bottom row.
+    let geo = Geometry::classic();
+    let b = Board::from_moves(geo, &parse_moves("4455").unwrap()).unwrap();
+    let info = Engine::with_defaults(geo).search(&b, Limits::seconds(1.0));
+    assert!(
+        matches!(info.best_move, Some(2) | Some(5)),
+        "{:?}",
+        info.best_move
+    );
+    assert_eq!(info.score, MATE - 7);
+    assert!(info.solved);
+}
+
+#[test]
+fn engine_beats_random_play_on_big_boards() {
+    let mut rng = Rng::new(5);
+    for geo in [Geometry::new(9, 9).unwrap(), Geometry::new(10, 10).unwrap()] {
+        let mut e = Engine::new(geo, Default::default(), 16);
+        for game in 0..6 {
+            let mut b = Board::new(geo);
+            let engine_side = if game % 2 == 0 {
+                Color::Red
+            } else {
+                Color::Yellow
+            };
+            while !b.is_over() {
+                let c = if b.side_to_move() == engine_side {
+                    e.search(&b, Limits::depth(4)).best_move.unwrap()
+                } else {
+                    let l = b.legal_moves();
+                    l[rng.below(l.len())]
+                };
+                b.play(c);
+            }
+            assert_eq!(b.winner(), Some(engine_side), "{geo}\n{b}");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Opening rules
+// ---------------------------------------------------------------------------
+
+#[test]
+fn pie_rule_flow() {
+    let mut g = Game::new(Geometry::classic(), OpeningRule::Pie);
+    assert_eq!(g.seat_to_act(), Seat::First);
+    g.apply(Action::Drop(3)).unwrap();
+    assert!(g.decision_pending());
+    assert_eq!(g.seat_to_act(), Seat::Second);
+    assert!(g.apply(Action::Drop(3)).is_err());
+    g.apply(Action::Swap).unwrap();
+    // Second seat now holds Red; Yellow (first seat) moves next.
+    assert_eq!(g.color_of(Seat::Second), Color::Red);
+    assert_eq!(g.board.side_to_move(), Color::Yellow);
+    assert_eq!(g.seat_to_act(), Seat::First);
+}
+
+#[test]
+fn swap_rule_flow() {
+    let mut g = Game::new(Geometry::new(9, 9).unwrap(), OpeningRule::Swap);
+    for c in [4, 4, 3] {
+        assert_eq!(g.seat_to_act(), Seat::First);
+        g.apply(Action::Drop(c)).unwrap();
+    }
+    assert!(g.decision_pending());
+    assert_eq!(g.seat_to_act(), Seat::Second);
+    g.apply(Action::Keep).unwrap();
+    assert_eq!(g.color_of(Seat::Second), Color::Yellow);
+    assert_eq!(g.seat_to_act(), Seat::Second);
+    assert!(g.apply(Action::Swap).is_err());
+}
+
+#[test]
+fn swap_decision_takes_the_better_side() {
+    let geo = Geometry::new(9, 9).unwrap();
+    let mut e = Engine::with_defaults(geo);
+    // Any swap-rule position: the decision must follow the sign of the score.
+    let pos = Board::from_moves(geo, &[4, 0, 3]).unwrap();
+    let c = decide_swap(&mut e, &pos, Limits::depth(8));
+    let score = c.info.unwrap().score;
+    if score < 0 {
+        assert_eq!(c.action, Action::Swap);
+    } else {
+        assert_eq!(c.action, Action::Keep);
+    }
+    // And a won position is always taken.
+    let won = Board::from_moves(geo, &[3, 0, 4, 8, 5]).unwrap(); // Red open three; Yellow to move
+    assert_eq!(won.side_to_move(), Color::Yellow);
+    let c = decide_swap(&mut e, &won, Limits::depth(6));
+    assert_eq!(c.action, Action::Swap, "{}", c.note);
+}
+
+#[test]
+fn balanced_openings_are_legal_and_not_lost() {
+    for geo in Geometry::bga_sizes() {
+        let mut e = Engine::new(geo, Default::default(), 16);
+        let b = Board::new(geo);
+        let c = balanced_opening(&mut e, &b, 3, Limits::seconds(0.3));
+        assert!(
+            matches!(c.action, Action::Drop(col) if col < geo.cols),
+            "{geo}: {:?}",
+            c.action
+        );
+        assert!(!c.note.contains("win in"), "{geo}: {}", c.note);
+    }
+}
+
+#[test]
+fn full_games_finish_under_every_rule_and_size() {
+    for geo in Geometry::bga_sizes() {
+        for rule in [OpeningRule::Standard, OpeningRule::Pie, OpeningRule::Swap] {
+            let mut a = Engine::new(geo, Default::default(), 8);
+            let mut b = Engine::new(geo, Default::default(), 8);
+            let rec = play_game([&mut a, &mut b], geo, rule, Limits::depth(3), &[]);
+            let mut g = Game::new(geo, rule);
+            for x in &rec.actions {
+                g.apply(*x).unwrap();
+            }
+            assert_eq!(g.outcome(), Some(rec.outcome));
+            if let Outcome::Win(_) = rec.outcome {
+                assert!(g.board.winner().is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn choose_action_handles_every_phase() {
+    let geo = Geometry::new(8, 9).unwrap();
+    let mut e = Engine::with_defaults(geo);
+    let mut g = Game::new(geo, OpeningRule::Swap);
+    let lim = Limits::seconds(0.1);
+    for _ in 0..6 {
+        let c = choose_action(&mut e, &g, lim);
+        assert!(g.legal_actions().contains(&c.action), "{:?}", c.action);
+        g.apply(c.action).unwrap();
+    }
+}
