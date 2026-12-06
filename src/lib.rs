@@ -5,17 +5,24 @@
 //!   Zobrist transposition table.
 //! * [`eval`]: the hand-made evaluation (windows, threats, parity, centre).
 //! * [`opening`]: BGA's opening rules (none, pie, swap) and the game flow.
+//! * [`book`]: the opening book (format, lookup with mirror symmetry).
+//! * [`bookgen`]: building the book by deep offline search.
+//! * [`solver`]: a win/draw/loss solver used for the 6x7 book.
 //! * [`selfplay`]: engine-vs-engine games and matches.
 
 pub mod board;
+pub mod book;
+pub mod bookgen;
 pub mod eval;
 pub mod opening;
 pub mod search;
 pub mod selfplay;
+pub mod solver;
 pub mod tt;
 pub mod zobrist;
 
 pub use board::{Board, Color, Geometry};
+pub use book::{Book, BookMove, BookScore};
 pub use eval::{EvalWeights, Evaluator};
 pub use opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 pub use search::{Engine, Limits, SearchInfo, MATE};

@@ -3,10 +3,11 @@
 A Connect Four engine built to play every variant Board Game Arena (BGA) offers:
 all five board sizes, and the none, pie and swap opening rules.
 
-This is stage 1: a fast, correct alpha-beta engine with a hand-made evaluation,
-a command-line game, engine-vs-engine self-play, and a test suite. Later stages
-add an opening book, self-play tuning, a neural network and BGA browser control
-(see the roadmap below).
+Stage 1 is a fast, correct alpha-beta engine with a hand-made evaluation, a
+command-line game, engine-vs-engine self-play, and a test suite. Stage 2 adds
+an opening book built by deep offline search (see `book/README.md`). Later
+stages add self-play tuning, a neural network and BGA browser control (see the
+roadmap below).
 
 ## Quick start
 
@@ -25,6 +26,17 @@ cargo build --release
 # Measure an evaluation change: A vs B, paired games with swapped seats
 ./target/release/c4 match --size 9x9 --rule swap --pairs 20 --time 0.05 \
     --a default --b "default,good_parity=70"
+
+# The opening book: what is in it, and what it says about a position
+./target/release/c4 book info
+./target/release/c4 book probe --size 9x9 --moves 5,5,4
+
+# Book against no book
+./target/release/c4 match --size 9x9 --rule swap --pairs 20 --time 0.1 \
+    --a default --b default --b-book none
+
+# Prove a 6x7 position won, drawn or lost
+./target/release/c4 analyze --size 6x7 --moves 444 --wdl
 
 # Speed and move-generator checks
 ./target/release/c4 bench --time 1
@@ -88,6 +100,18 @@ code can call the engine directly.
   under pie or swap it picks the opening discs that leave the position closest
   to even, because the opponent will take whichever side is better.
 
+## Opening book (stage 2)
+
+`book/opening.c4b` is compiled into the binary and consulted before any
+search: for moves, for the pie and swap decisions, and for the first player's
+opening discs under pie and swap. It holds every position up to the swap
+decision (three discs) on all five sizes, plus trees that follow the book for
+either colour from the empty board and from the engine's own pie and swap
+openings. 9x9 is searched deepest because it is the Arena board. On 6x7 the
+book holds proven results from a win/draw/loss solver (`src/solver.rs`).
+`book/README.md` has the format and how to extend it, and `book/build.sh`
+rebuilds it.
+
 ## Strength and speed (stage 1)
 
 On one core of the build machine, 1 second per position:
@@ -106,9 +130,9 @@ On one core of the build machine, 1 second per position:
   to 4 in 20 games on 9x9 with the swap rule.
 - It beats random play every time on 9x9 and 10x10 at depth 4.
 
-It does not yet know the 6x7 opening theory: from the empty 6x7 board it
-sometimes prefers a non-centre first move at short depths. The opening book
-fixes that for 6x7, and tuning should improve it on the big boards.
+On its own the search does not know the 6x7 opening theory: from the empty
+6x7 board it sometimes prefers a non-centre first move at short depths. The
+opening book covers that.
 
 ## Tests
 
@@ -121,14 +145,19 @@ fixes that for 6x7, and tuning should improve it on the big boards.
   the exact value, the distance to the win, and that the chosen move keeps it;
 - full solves of the 4x4, 4x5 and 5x4 boards (all draws);
 - tactics, the pie and swap flows, the swap decision, opening choice, and full
-  games under every rule and size.
+  games under every rule and size;
+- the win/draw/loss solver against brute force on 150 random 6x7 endgames;
+- the opening book: file format, mirror lookup, replacement rules, the engine
+  playing book moves and decisions, reproducible builds, tree coverage, and
+  the built-in book covering every 9x9 and 10x10 position up to the swap
+  decision.
 
 ## Roadmap
 
-1. **Stage 1 (this)**: bitboards, alpha-beta, hand-made evaluation, pie and
+1. **Stage 1**: bitboards, alpha-beta, hand-made evaluation, pie and
    swap decisions, CLI, self-play, tests.
-2. **Opening book**: for 6x7, the solved results; for the big boards, books
-   built by deep searches on the swap-rule openings, especially 9x9.
+2. **Opening book (this)**: for 6x7, proven results; for the big boards,
+   books built by deep searches on the swap-rule openings, especially 9x9.
 3. **Self-play tuning**: tune `EvalWeights` per board size with paired matches
    (SPSA or similar), using `c4 match`. Add a clock-aware time manager.
 4. **Neural network**: a small AlphaZero-style policy and value net trained

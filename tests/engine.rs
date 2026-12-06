@@ -445,3 +445,364 @@ fn choose_action_handles_every_phase() {
         g.apply(c.action).unwrap();
     }
 }
+
+// ---------------------------------------------------------------------------
+// Win/draw/loss solver
+// ---------------------------------------------------------------------------
+
+#[test]
+fn solver_matches_exact_minimax_on_endgames() {
+    use c4engine::solver::{Solver, Wdl};
+    let mut rng = Rng::new(1234);
+    let geo = Geometry::classic();
+    let mut solver = Solver::new(8);
+    let mut checked = 0;
+    while checked < 150 {
+        let target = geo.cells() - 8 - rng.below(8);
+        let mut b = Board::new(geo);
+        let mut n = Naive::new(geo);
+        let mut ok = true;
+        while (b.plies() as usize) < target {
+            let legal = b.legal_moves();
+            let c = legal[rng.below(legal.len())];
+            b.play(c);
+            n.play(c);
+            if b.winner().is_some() {
+                ok = false;
+                break;
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let exact = naive_value(&n, &mut HashMap::new());
+        let want = match exact.signum() {
+            1 => Wdl::Win,
+            0 => Wdl::Draw,
+            _ => Wdl::Loss,
+        };
+        solver.clear();
+        let sol = solver.solve(&b, None).unwrap();
+        assert_eq!(sol.value, want, "position:\n{b}");
+        if want != Wdl::Loss {
+            let mut after = n.clone();
+            after.play(sol.best);
+            let got = if after.won(n.side()) {
+                1
+            } else if after.full() {
+                0
+            } else {
+                -naive_value(&after, &mut HashMap::new()).signum()
+            };
+            assert_eq!(
+                got,
+                exact.signum(),
+                "move {} loses the value\n{b}",
+                sol.best + 1
+            );
+        }
+        checked += 1;
+    }
+}
+
+#[test]
+fn solver_proves_small_boards_drawn_and_respects_node_limits() {
+    use c4engine::solver::{Solver, Wdl};
+    for (r, c) in [(4, 4), (4, 5), (5, 4)] {
+        let geo = Geometry::new(r, c).unwrap();
+        let exact = naive_value(&Naive::new(geo), &mut HashMap::new());
+        let mut s = Solver::new(16);
+        let v = s.value(&Board::new(geo), None).unwrap();
+        let want = match exact.signum() {
+            1 => Wdl::Win,
+            0 => Wdl::Draw,
+            _ => Wdl::Loss,
+        };
+        assert_eq!(v, want, "{geo}");
+    }
+    // The classic board from the start cannot be solved in 10,000 nodes.
+    let mut s = Solver::new(8);
+    assert_eq!(
+        s.value(&Board::new(Geometry::classic()), Some(10_000)),
+        None
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Opening book
+// ---------------------------------------------------------------------------
+
+mod book {
+    use super::*;
+    use c4engine::book::{Book, BookScore};
+    use c4engine::bookgen::{build, GenConfig};
+    use std::sync::Arc;
+
+    fn small_book(geo: Geometry, threads: usize) -> Book {
+        let mut cfg = GenConfig::new(geo);
+        cfg.full = 2;
+        cfg.tree = 4;
+        cfg.plan_tree = 5;
+        cfg.depth = 5;
+        cfg.threads = threads;
+        cfg.hash_mb = 4;
+        let mut book = Book::new();
+        build(&mut book, &cfg, &mut |_| {}, &mut |_| {});
+        book
+    }
+
+    #[test]
+    fn scores_survive_the_file_format() {
+        let geo = Geometry::new(9, 9).unwrap();
+        let scores = [
+            BookScore::Eval(0),
+            BookScore::Eval(-321),
+            BookScore::Eval(20_000),
+            BookScore::Draw,
+            BookScore::Win(None),
+            BookScore::Loss(None),
+            BookScore::Win(Some(7)),
+            BookScore::Loss(Some(40)),
+        ];
+        let mut book = Book::new();
+        let mut boards = vec![];
+        for (i, &s) in scores.iter().enumerate() {
+            let b = Board::from_moves(geo, &[i % 9, (i + 3) % 9, 4]).unwrap();
+            book.insert(&b, 2, s, 9, true);
+            boards.push((b, s));
+        }
+        let back = Book::from_bytes(&book.to_bytes()).unwrap();
+        assert_eq!(back.len(), book.len());
+        for (b, s) in boards {
+            let m = back.probe(&b).unwrap();
+            assert_eq!(m.score, s);
+            assert_eq!(m.depth, 9);
+        }
+        assert!(Book::from_bytes(b"not a book").is_err());
+        let mut truncated = book.to_bytes();
+        truncated.pop();
+        assert!(Book::from_bytes(&truncated).is_err());
+        assert!(Book::from_bytes(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn mirror_images_share_one_entry() {
+        let geo = Geometry::new(9, 9).unwrap();
+        let b = Board::from_moves(geo, &[0, 1, 1]).unwrap();
+        let m = Board::from_moves(geo, &[8, 7, 7]).unwrap();
+        let mut book = Book::new();
+        assert!(book.insert(&b, 2, BookScore::Eval(12), 10, false));
+        assert_eq!(book.len(), 1);
+        // Storing the mirror image again updates the same entry.
+        assert!(!book.insert(&m, 6, BookScore::Eval(12), 10, false));
+        assert_eq!(book.len(), 1);
+        assert_eq!(book.probe(&b).unwrap().col, 2);
+        assert_eq!(book.probe(&m).unwrap().col, 6);
+        // Other sizes are separate.
+        let other = Board::from_moves(Geometry::new(9, 8).unwrap(), &[0, 1, 1]).unwrap();
+        assert!(book.probe(&other).is_none());
+    }
+
+    #[test]
+    fn deeper_and_proven_results_replace_shallower_ones() {
+        let geo = Geometry::new(10, 10).unwrap();
+        let b = Board::from_moves(geo, &[4]).unwrap();
+        let mut book = Book::new();
+        book.insert(&b, 4, BookScore::Eval(5), 10, false);
+        assert!(
+            !book.insert(&b, 3, BookScore::Eval(9), 8, false),
+            "shallower is ignored"
+        );
+        assert!(
+            book.insert(&b, 5, BookScore::Eval(9), 12, false),
+            "deeper replaces"
+        );
+        assert_eq!(book.probe(&b).unwrap().col, 5);
+        assert!(
+            book.insert(&b, 6, BookScore::Win(None), 3, false),
+            "proven replaces"
+        );
+        assert!(
+            !book.insert(&b, 4, BookScore::Eval(0), 40, false),
+            "eval never replaces proven"
+        );
+        assert!(book.has(&b, 100));
+    }
+
+    #[test]
+    fn engine_plays_the_book_before_searching() {
+        let geo = Geometry::new(9, 9).unwrap();
+        let mut book = Book::new();
+        // A deliberately odd book move, so it cannot be the search's choice by chance.
+        book.insert(&Board::new(geo), 0, BookScore::Eval(1), 20, false);
+        let mut e = Engine::with_defaults(geo);
+        let g = Game::new(geo, OpeningRule::Standard);
+        assert_ne!(
+            choose_action(&mut e, &g, Limits::depth(4)).action,
+            Action::Drop(0)
+        );
+        e.set_book(Some(Arc::new(book)));
+        let c = choose_action(&mut e, &g, Limits::depth(4));
+        assert_eq!(c.action, Action::Drop(0));
+        assert!(c.info.is_none() && c.note.contains("book"), "{}", c.note);
+        // Out of book it searches as usual.
+        let mut g2 = g.clone();
+        g2.apply(Action::Drop(4)).unwrap();
+        assert!(choose_action(&mut e, &g2, Limits::depth(4)).info.is_some());
+    }
+
+    #[test]
+    fn switch_decision_follows_the_book_score() {
+        let geo = Geometry::new(9, 9).unwrap();
+        let pos = Board::from_moves(geo, &[4]).unwrap();
+        for (score, want) in [
+            (BookScore::Eval(-30), Action::Swap),
+            (BookScore::Eval(30), Action::Keep),
+            (BookScore::Loss(None), Action::Swap),
+            (BookScore::Draw, Action::Keep),
+        ] {
+            let mut book = Book::new();
+            book.insert(&pos, 4, score, 15, true);
+            let mut e = Engine::with_defaults(geo);
+            e.set_book(Some(Arc::new(book)));
+            let mut g = Game::new(geo, OpeningRule::Pie);
+            g.apply(Action::Drop(4)).unwrap();
+            assert!(g.decision_pending());
+            assert_eq!(
+                choose_action(&mut e, &g, Limits::depth(4)).action,
+                want,
+                "{score:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn building_is_reproducible_and_covers_the_openings() {
+        let geo = Geometry::new(5, 6).unwrap();
+        let one = small_book(geo, 1);
+        let three = small_book(geo, 3);
+        assert_eq!(
+            one.to_bytes(),
+            three.to_bytes(),
+            "thread count must not matter"
+        );
+        // Every position up to two plies is in the book, with a legal move
+        // that does not hand over an immediate win when avoidable.
+        let mut frontier = vec![Board::new(geo)];
+        for _ in 0..=2 {
+            let mut next = vec![];
+            for b in frontier {
+                let m = one.probe(&b).unwrap_or_else(|| panic!("missing:\n{b}"));
+                assert!(b.can_play(m.col));
+                for c in b.legal_moves() {
+                    if !b.is_winning_move(c) {
+                        let mut child = b;
+                        child.play(c);
+                        next.push(child);
+                    }
+                }
+            }
+            frontier = next;
+        }
+        // Both-sides tree: as either colour, following the book and allowing
+        // any non-losing reply, every position up to 4 plies is booked.
+        for us in [Color::Red, Color::Yellow] {
+            let mut stack = vec![Board::new(geo)];
+            while let Some(b) = stack.pop() {
+                if b.plies() >= 4 {
+                    continue;
+                }
+                let m = one.probe(&b).unwrap_or_else(|| panic!("missing:\n{b}"));
+                if matches!(m.score, BookScore::Win(Some(_)) | BookScore::Loss(Some(_))) {
+                    continue;
+                }
+                let moves = if b.side_to_move() == us {
+                    vec![m.col]
+                } else {
+                    b.legal_moves()
+                };
+                for c in moves {
+                    if b.is_winning_move(c) {
+                        continue;
+                    }
+                    let mut child = b;
+                    child.play(c);
+                    if child
+                        .legal_moves()
+                        .iter()
+                        .any(|&r| child.is_winning_move(r))
+                    {
+                        continue;
+                    }
+                    stack.push(child);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn opening_plan_is_the_most_balanced_booked_opening() {
+        let geo = Geometry::new(5, 6).unwrap();
+        let book = small_book(geo, 2);
+        let (plan, red) = book.opening_plan(geo, OpeningRule::Pie).unwrap();
+        assert_eq!(plan.len(), 1);
+        let best = (0..geo.cols)
+            .map(|c| {
+                let b = Board::from_moves(geo, &[c]).unwrap();
+                book.probe(&b).unwrap().score.flip().rank().abs()
+            })
+            .min()
+            .unwrap();
+        assert_eq!(red.rank().abs(), best);
+        // The engine opens with that plan under the pie rule.
+        let mut e = Engine::with_defaults(geo);
+        e.set_book(Some(Arc::new(book)));
+        let g = Game::new(geo, OpeningRule::Pie);
+        let c = choose_action(&mut e, &g, Limits::depth(3));
+        assert_eq!(c.action, Action::Drop(plan[0]), "{}", c.note);
+    }
+
+    #[test]
+    fn full_games_with_the_book_finish() {
+        let geo = Geometry::new(5, 6).unwrap();
+        let book = Arc::new(small_book(geo, 2));
+        for rule in [OpeningRule::Standard, OpeningRule::Pie, OpeningRule::Swap] {
+            let mut a = Engine::new(geo, Default::default(), 4);
+            let mut b = Engine::new(geo, Default::default(), 4);
+            a.set_book(Some(book.clone()));
+            let rec = play_game([&mut a, &mut b], geo, rule, Limits::depth(3), &[]);
+            assert!(rec.plies > 0);
+        }
+    }
+
+    #[test]
+    fn built_in_book_covers_the_big_board_openings() {
+        let book = Book::builtin();
+        for (r, c) in [(9, 9), (10, 10)] {
+            let geo = Geometry::new(r, c).unwrap();
+            assert!(
+                book.section(geo).is_some(),
+                "no {geo} section in the built-in book"
+            );
+            // Every position up to the swap decision (3 discs).
+            let mut frontier = vec![Board::new(geo)];
+            for _ in 0..=3 {
+                let mut next = vec![];
+                for b in frontier {
+                    assert!(book.probe(&b).is_some(), "{geo} book misses:\n{b}");
+                    for c in b.legal_moves() {
+                        if !b.is_winning_move(c) {
+                            let mut child = b;
+                            child.play(c);
+                            next.push(child);
+                        }
+                    }
+                }
+                frontier = next;
+            }
+            for rule in [OpeningRule::Pie, OpeningRule::Swap] {
+                assert!(book.opening_plan(geo, rule).is_some(), "{geo} {rule}");
+            }
+        }
+    }
+}

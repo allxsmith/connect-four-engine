@@ -1,12 +1,15 @@
 //! `c4`: play against the engine, watch it play itself, analyse positions.
 
 use c4engine::board::{parse_moves, Board, Geometry};
+use c4engine::book::Book;
+use c4engine::bookgen::{build, ply_histogram, GenConfig};
 use c4engine::eval::EvalWeights;
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits};
 use c4engine::selfplay::{play_match, Rng};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "\
@@ -14,18 +17,24 @@ c4: a Connect Four engine for every Board Game Arena variant
 
 USAGE:
   c4 play     [--size 6x7] [--rule none|pie|swap] [--you first|second] [--time 1.0]
-  c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve]
+  c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
   c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4]
               [--a default] [--b plain]  (weights: default|plain[,key=value...])
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
+  c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
+                [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out book/opening.c4b]
+  c4 book info  [--book PATH]
+  c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
 Columns are numbered from 1. Move lists are comma separated (4,4,5,10) or,
 up to 9 columns, plain digits (445).
 
-Common options: --hash MB (default 64), --depth N, --verbose
+Common options: --hash MB (default 64), --depth N, --verbose,
+  --book builtin|none|PATH (opening book; the built-in one by default).
+  In a match, --a-book and --b-book set each side's book.
 ";
 
 struct Args {
@@ -92,9 +101,34 @@ impl Args {
         Ok(l)
     }
     fn engine(&self, geo: Geometry, weights: EvalWeights) -> Result<Engine, String> {
+        self.engine_with_book(geo, weights, "book")
+    }
+    fn engine_with_book(
+        &self,
+        geo: Geometry,
+        weights: EvalWeights,
+        key: &str,
+    ) -> Result<Engine, String> {
         let mut e = Engine::new(geo, weights, self.num("hash", 64usize)?);
         e.verbose = self.flag("verbose");
+        let spec = self
+            .get(key)
+            .or_else(|| self.get("book"))
+            .unwrap_or(if self.flag("no-book") {
+                "none"
+            } else {
+                "builtin"
+            });
+        e.set_book(load_book(spec)?);
         Ok(e)
+    }
+}
+
+fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
+    match spec {
+        "none" | "off" => Ok(None),
+        "builtin" | "on" => Ok(Some(Book::builtin())),
+        path => Ok(Some(Arc::new(Book::load(path)?))),
     }
 }
 
@@ -106,6 +140,23 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() || raw[0] == "help" || raw[0] == "--help" || raw[0] == "-h" {
         print!("{USAGE}");
+        return;
+    }
+    if raw[0] == "book" {
+        let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("info");
+        let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
+        let result = Args::parse(rest).and_then(|args| match sub {
+            "build" => cmd_book_build(&args),
+            "info" => cmd_book_info(&args),
+            "probe" => cmd_book_probe(&args),
+            other => Err(format!(
+                "unknown book command '{other}' (build, info or probe)"
+            )),
+        });
+        if let Err(e) = result {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
         return;
     }
     let result = Args::parse(&raw[1..]).and_then(|args| match raw[0].as_str() {
@@ -241,6 +292,30 @@ fn cmd_analyze(args: &Args) -> Result<(), String> {
         board.side_to_move().name(),
         engine.static_eval(&board)
     );
+    if args.flag("wdl") {
+        let t = Instant::now();
+        let mut solver = c4engine::solver::Solver::new(args.num("hash", 64usize)?);
+        let sol = solver
+            .solve(&board, None)
+            .expect("no node limit, so the solver finishes");
+        println!(
+            "proven {} for {}, move {}  nodes {}  time {:.3}s",
+            sol.value.name(),
+            board.side_to_move().name(),
+            sol.best + 1,
+            sol.nodes,
+            t.elapsed().as_secs_f64()
+        );
+        return Ok(());
+    }
+    if let Some(m) = engine.book().and_then(|bk| bk.probe(&board)) {
+        println!(
+            "book move {}  score {}  depth {}",
+            m.col + 1,
+            m.score,
+            m.depth
+        );
+    }
     let info = engine.search(&board, limits);
     let pv: Vec<String> = info.pv.iter().map(|c| (c + 1).to_string()).collect();
     println!(
@@ -319,8 +394,8 @@ fn cmd_match(args: &Args) -> Result<(), String> {
     let seed: u64 = args.num("seed", 7)?;
     let wa = weights_named(args.get("a").unwrap_or("default"))?;
     let wb = weights_named(args.get("b").unwrap_or("plain"))?;
-    let mut a = args.engine(geo, wa)?;
-    let mut b = args.engine(geo, wb)?;
+    let mut a = args.engine_with_book(geo, wa, "a-book")?;
+    let mut b = args.engine_with_book(geo, wb, "b-book")?;
     let t = Instant::now();
     let res = play_match(
         &mut a,
@@ -417,6 +492,136 @@ fn cmd_perft(args: &Args) -> Result<(), String> {
         let t = Instant::now();
         let n = c4engine::perft(&b, d);
         println!("perft {d}: {n:>12}  ({:.3}s)", t.elapsed().as_secs_f64());
+    }
+    Ok(())
+}
+
+const DEFAULT_BOOK: &str = "book/opening.c4b";
+
+fn book_from_args(args: &Args) -> Result<Book, String> {
+    match args.get("book") {
+        Some(p) => Book::load(p),
+        None => Ok((*Book::builtin()).clone()),
+    }
+}
+
+fn cmd_book_build(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let out = args.get("out").unwrap_or(DEFAULT_BOOK).to_string();
+    let input = args.get("book").unwrap_or(&out).to_string();
+    let mut book = if std::path::Path::new(&input).exists() {
+        Book::load(&input)?
+    } else {
+        Book::new()
+    };
+    let mut cfg = GenConfig::new(geo);
+    cfg.full = args.num("full", 3)?;
+    cfg.tree = args.num("tree", 0)?;
+    cfg.plan_tree = args.num("plan-tree", 0)?;
+    cfg.depth = args.num("depth", 12)?;
+    cfg.nodes = match args.get("nodes") {
+        Some(_) => Some(args.num("nodes", 0u64)?),
+        None => None,
+    };
+    cfg.solve_nodes = match args.get("solve-nodes") {
+        Some(_) => Some(args.num("solve-nodes", 0u64)?),
+        None => None,
+    };
+    cfg.threads = args.num(
+        "threads",
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1),
+    )?;
+    cfg.hash_mb = args.num("hash", 64)?;
+    let before = book.section(geo).map(|s| s.entries.len()).unwrap_or(0);
+    let t = Instant::now();
+    eprintln!(
+        "building {geo}: full {} plies, tree {}, plan tree {}, depth {}, {} threads -> {out}",
+        cfg.full, cfg.tree, cfg.plan_tree, cfg.depth, cfg.threads
+    );
+    let mut save_err = None;
+    let stats = build(
+        &mut book,
+        &cfg,
+        &mut |b: &Book| {
+            if let Err(e) = b.save(&out) {
+                save_err = Some(e);
+            }
+        },
+        &mut |line| eprintln!("{line}"),
+    );
+    if let Some(e) = save_err {
+        return Err(e);
+    }
+    book.save(&out)?;
+    let after = book.section(geo).map(|s| s.entries.len()).unwrap_or(0);
+    println!(
+        "{geo}: {after} positions ({} new), {} evaluated ({} proven), {} reused, {:.0}s",
+        after - before,
+        stats.evaluated,
+        stats.proven,
+        stats.reused,
+        t.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+fn cmd_book_info(args: &Args) -> Result<(), String> {
+    let book = book_from_args(args)?;
+    println!("{} positions, {} bytes", book.len(), book.to_bytes().len());
+    for s in book.sections() {
+        let geo = s.geo;
+        println!("\n{geo}: {} positions", s.entries.len());
+        println!(
+            "  {:>4} {:>9} {:>11} {:>7}",
+            "ply", "positions", "depth", "proven"
+        );
+        for (ply, (n, lo, hi, proven)) in ply_histogram(&book, geo) {
+            let depth = if lo == hi {
+                format!("{lo}")
+            } else {
+                format!("{lo}-{hi}")
+            };
+            println!("  {ply:>4} {n:>9} {depth:>11} {proven:>7}");
+        }
+        for rule in [OpeningRule::Pie, OpeningRule::Swap] {
+            if let Some((plan, score)) = book.opening_plan(geo, rule) {
+                let shown: Vec<String> = plan.iter().map(|c| (c + 1).to_string()).collect();
+                println!("  {rule} opening: {} ({} for Red)", shown.join(","), score);
+            }
+        }
+        let root = Board::new(geo);
+        if let Some(m) = book.probe(&root) {
+            println!("  first move: {} ({})", m.col + 1, m.score);
+        }
+    }
+    Ok(())
+}
+
+fn cmd_book_probe(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let book = book_from_args(args)?;
+    let moves = parse_moves(args.get("moves").unwrap_or(""))?;
+    let board = Board::from_moves(geo, &moves)?;
+    print!("{board}");
+    match book.probe(&board) {
+        Some(m) => println!(
+            "{} to move: book move {}, score {} (depth {})",
+            board.side_to_move().name(),
+            m.col + 1,
+            m.score,
+            m.depth
+        ),
+        None => println!("{} to move: not in the book", board.side_to_move().name()),
+    }
+    println!("replies in the book (score for the side to move after the reply):");
+    for c in board.legal_moves() {
+        let mut child = board;
+        child.play(c);
+        if let Some(e) = book.probe(&child) {
+            println!("  {:>2}: {} (depth {})", c + 1, e.score, e.depth);
+        }
     }
     Ok(())
 }
