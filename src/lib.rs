@@ -1,24 +1,31 @@
 //! A Connect Four engine for every Board Game Arena variant.
 //!
+//! * [`clock`]: time management for games played on a clock.
 //! * [`board`]: bitboards for any size from 4x4 to 10x10 (rows x columns).
 //! * [`search`]: negamax alpha-beta with iterative deepening, PVS and a
 //!   Zobrist transposition table.
-//! * [`eval`]: the hand-made evaluation (windows, threats, parity, centre).
+//! * [`eval`]: the evaluation, a weighted sum of features (windows, threats, parity, centre).
 //! * [`opening`]: BGA's opening rules (none, pie, swap) and the game flow.
 //! * [`book`]: the opening book (format, lookup with mirror symmetry).
 //! * [`bookgen`]: building the book by deep offline search.
 //! * [`solver`]: a win/draw/loss solver used for the 6x7 book.
 //! * [`selfplay`]: engine-vs-engine games and matches.
+//! * [`tune`]: self-play tuning of the evaluation weights (Texel's method).
+//! * [`tuned`]: the tuned weights, one set per board size.
 
 pub mod board;
 pub mod book;
 pub mod bookgen;
+pub mod clock;
 pub mod eval;
 pub mod opening;
 pub mod search;
 pub mod selfplay;
 pub mod solver;
+pub mod spsa;
 pub mod tt;
+pub mod tune;
+pub mod tuned;
 pub mod zobrist;
 
 pub use board::{Board, Color, Geometry};

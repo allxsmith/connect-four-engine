@@ -3,10 +3,12 @@
 use c4engine::board::{parse_moves, Board, Geometry};
 use c4engine::book::Book;
 use c4engine::bookgen::{build, ply_histogram, GenConfig};
-use c4engine::eval::EvalWeights;
+use c4engine::clock::Clock;
+use c4engine::eval::{EvalWeights, FEATURE_NAMES};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits};
-use c4engine::selfplay::{play_match, Rng};
+use c4engine::selfplay::{play_match, MatchResult, Rng, Timing};
+use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::Arc;
@@ -17,20 +19,32 @@ c4: a Connect Four engine for every Board Game Arena variant
 
 USAGE:
   c4 play     [--size 6x7] [--rule none|pie|swap] [--you first|second] [--time 1.0]
+              [--clock 180+5] [--overhead 0.3]
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
-  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4]
-              [--a default] [--b plain]  (weights: default|plain[,key=value...]) [--show]
+  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4] [--threads 1]
+              [--a tuned] [--b handmade]  (weights: tuned|handmade|plain[,name=value...])
+              [--clock 60+1] [--show] [--quiet]
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
                 [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out book/opening.c4b]
   c4 book info  [--book PATH]
+  c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
+  c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
+                [--explore 0.02] [--weights tuned] [--threads 1] [--seed 1]
+  c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1]
+                [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
+  c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
+                [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
 Columns are numbered from 1. Move lists are comma separated (4,4,5,10) or,
 up to 9 columns, plain digits (445).
+
+Clocks (--clock): seconds in the bank, plus seconds added per move, as on BGA.
+The engine spreads the bank over the moves it expects to play.
 
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default).
@@ -132,14 +146,23 @@ fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
     }
 }
 
-fn weights_named(spec: &str) -> Result<EvalWeights, String> {
-    EvalWeights::from_spec(spec)
+fn weights_named(spec: &str, geo: Geometry) -> Result<EvalWeights, String> {
+    EvalWeights::from_spec(spec, geo)
 }
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() || raw[0] == "help" || raw[0] == "--help" || raw[0] == "-h" {
         print!("{USAGE}");
+        return;
+    }
+    if raw[0] == "tune" {
+        let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("");
+        let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
+        if let Err(e) = Args::parse(rest).and_then(|args| cmd_tune(sub, &args)) {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
         return;
     }
     if raw[0] == "book" {
@@ -149,6 +172,7 @@ fn main() {
             "build" => cmd_book_build(&args),
             "info" => cmd_book_info(&args),
             "probe" => cmd_book_probe(&args),
+            "copy" => cmd_book_copy(&args),
             other => Err(format!(
                 "unknown book command '{other}' (build, info or probe)"
             )),
@@ -192,7 +216,9 @@ fn cmd_play(args: &Args) -> Result<(), String> {
         "second" | "2" => Seat::Second,
         o => return Err(format!("--you must be first or second, got {o}")),
     };
-    let mut engine = args.engine(geo, EvalWeights::default())?;
+    let mut engine = args.engine(geo, EvalWeights::tuned(geo))?;
+    let mut clock = args.get("clock").map(Clock::parse).transpose()?;
+    let overhead = std::time::Duration::from_secs_f64(args.num("overhead", 0.0)?);
     let mut game = Game::new(geo, rule);
     println!(
         "Connect Four {geo}, opening rule: {rule}. You are the {} seat.",
@@ -248,7 +274,15 @@ fn cmd_play(args: &Args) -> Result<(), String> {
             }
         } else {
             let t = Instant::now();
-            let c = choose_action(&mut engine, &game, limits);
+            let lim = match &clock {
+                Some(c) => c.limits(&game.board, overhead),
+                None => limits,
+            };
+            let c = choose_action(&mut engine, &game, lim);
+            if let Some(ck) = clock.as_mut() {
+                ck.charge(t.elapsed());
+                println!("(engine clock: {:.1}s left)", ck.remaining.as_secs_f64());
+            }
             let detail = match &c.info {
                 Some(i) if !c.note.is_empty() => {
                     format!("{} (depth {}, {} nodes)", c.note, i.depth, i.nodes)
@@ -281,7 +315,7 @@ fn cmd_analyze(args: &Args) -> Result<(), String> {
     let moves = parse_moves(args.get("moves").unwrap_or(""))?;
     let board = Board::from_moves(geo, &moves)?;
     let limits = args.limits(2.0)?;
-    let mut engine = args.engine(geo, EvalWeights::default())?;
+    let mut engine = args.engine(geo, EvalWeights::tuned(geo))?;
     print!("{board}");
     if let Some(w) = board.winner() {
         println!("{} has already won.", w.name());
@@ -343,8 +377,8 @@ fn cmd_selfplay(args: &Args) -> Result<(), String> {
     let seed: u64 = args.num("seed", 1)?;
     let show = args.flag("show");
     let mut rng = Rng::new(seed);
-    let mut a = args.engine(geo, EvalWeights::default())?;
-    let mut b = args.engine(geo, EvalWeights::default())?;
+    let mut a = args.engine(geo, EvalWeights::tuned(geo))?;
+    let mut b = args.engine(geo, EvalWeights::tuned(geo))?;
     let (mut first, mut second, mut draws) = (0, 0, 0);
     for g in 1..=games {
         a.clear();
@@ -392,53 +426,273 @@ fn cmd_match(args: &Args) -> Result<(), String> {
     let pairs: u32 = args.num("pairs", 10)?;
     let random: u32 = args.num("random", 4)?;
     let seed: u64 = args.num("seed", 7)?;
-    let wa = weights_named(args.get("a").unwrap_or("default"))?;
-    let wb = weights_named(args.get("b").unwrap_or("plain"))?;
+    let threads: u32 = args.num("threads", 1)?;
+    let wa = weights_named(args.get("a").unwrap_or("tuned"), geo)?;
+    let wb = weights_named(args.get("b").unwrap_or("handmade"), geo)?;
     let show = args.flag("show");
-    let mut a = args.engine_with_book(geo, wa, "a-book")?;
-    let mut b = args.engine_with_book(geo, wb, "b-book")?;
+    let quiet = args.flag("quiet");
+    let threads = threads.clamp(1, pairs.max(1));
+    let timing: Timing = match args.get("clock") {
+        Some(c) => Clock::parse(c)?.into(),
+        None => limits.into(),
+    };
     let t = Instant::now();
-    let res = play_match(
-        &mut a,
-        &mut b,
-        geo,
-        rule,
-        limits,
-        pairs,
-        random,
-        seed,
-        |n, rec, a_first| {
-            let who = match rec.outcome {
-                Outcome::Draw => "draw".to_string(),
-                Outcome::Win(s) => {
-                    if (s == Seat::First) == a_first {
-                        "A wins".into()
-                    } else {
-                        "B wins".into()
-                    }
-                }
-            };
-            eprintln!(
-                "game {n:>3}: A in {} seat, {who} ({} plies)",
-                if a_first { "first" } else { "second" },
-                rec.plies
-            );
-            if show {
-                let log: Vec<String> = rec.actions.iter().map(|x| x.to_string()).collect();
-                eprintln!("          {}", log.join(" "));
-            }
-        },
-    );
+    let counter = std::sync::atomic::AtomicU32::new(0);
+    let results: Vec<Result<MatchResult, String>> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..threads)
+            .map(|i| {
+                let counter = &counter;
+                // Split the pairs as evenly as possible; each thread has its own openings.
+                let my_pairs = pairs / threads + u32::from(i < pairs % threads);
+                let my_seed = if threads == 1 {
+                    seed
+                } else {
+                    seed.wrapping_add(7919 * i as u64)
+                };
+                s.spawn(move || -> Result<MatchResult, String> {
+                    let mut a = args.engine_with_book(geo, wa, "a-book")?;
+                    let mut b = args.engine_with_book(geo, wb, "b-book")?;
+                    Ok(play_match(
+                        &mut a,
+                        &mut b,
+                        geo,
+                        rule,
+                        timing,
+                        my_pairs,
+                        random,
+                        my_seed,
+                        |_, rec, a_first| {
+                            let n = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            if quiet {
+                                return;
+                            }
+                            let who = match rec.outcome {
+                                Outcome::Draw => "draw".to_string(),
+                                Outcome::Win(s) => {
+                                    if (s == Seat::First) == a_first {
+                                        "A wins".into()
+                                    } else {
+                                        "B wins".into()
+                                    }
+                                }
+                            };
+                            eprintln!(
+                                "game {n:>4}: A in {} seat, {who} ({} plies)",
+                                if a_first { "first" } else { "second" },
+                                rec.plies
+                            );
+                            if show {
+                                let log: Vec<String> =
+                                    rec.actions.iter().map(|x| x.to_string()).collect();
+                                eprintln!("          {}", log.join(" "));
+                            }
+                        },
+                    ))
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut res = MatchResult::default();
+    for r in results {
+        let r = r?;
+        res.a_wins += r.a_wins;
+        res.b_wins += r.b_wins;
+        res.draws += r.draws;
+        res.first_seat_wins += r.first_seat_wins;
+        res.second_seat_wins += r.second_seat_wins;
+        res.total_plies += r.total_plies;
+        res.a_flagged += r.a_flagged;
+        res.b_flagged += r.b_flagged;
+    }
+    let (elo, margin) = res.elo();
     println!(
-        "{geo} {rule}: A {} - B {} - draws {}  (A scores {:.1}%), first seat won {}, second seat won {}, {:.0}s",
+        "{geo} {rule}: A {} - B {} - draws {}  (A scores {:.1}% of {} games, Elo {:+.0} +/- {:.0}), first seat won {}, second seat won {}, {:.0}s",
         res.a_wins,
         res.b_wins,
         res.draws,
         100.0 * res.a_score(),
+        res.games(),
+        elo,
+        margin,
         res.first_seat_wins,
         res.second_seat_wins,
         t.elapsed().as_secs_f64()
     );
+    if res.a_flagged + res.b_flagged > 0 {
+        println!("lost on time: A {}, B {}", res.a_flagged, res.b_flagged);
+    }
+    Ok(())
+}
+
+fn cmd_tune(sub: &str, args: &Args) -> Result<(), String> {
+    match sub {
+        "gen" => cmd_tune_gen(args),
+        "fit" => cmd_tune_fit(args),
+        "spsa" => cmd_tune_spsa(args),
+        other => Err(format!("unknown tune command '{other}' (gen, fit or spsa)")),
+    }
+}
+
+fn cmd_tune_gen(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let mut cfg = TuneGen::new(geo);
+    cfg.weights = weights_named(args.get("weights").unwrap_or("tuned"), geo)?;
+    cfg.games = args.num("games", 1000)?;
+    cfg.threads = args.num("threads", 1)?;
+    cfg.seed = args.num("seed", 1)?;
+    cfg.explore = args.num("explore", 0.02)?;
+    cfg.hash_mb = args.num("hash", 16)?;
+    if let Some(r) = args.get("random") {
+        let (a, b) = r.split_once('-').unwrap_or((r, r));
+        cfg.random_min = a.parse().map_err(|_| format!("bad --random {r}"))?;
+        cfg.random_max = b.parse().map_err(|_| format!("bad --random {r}"))?;
+    }
+    cfg.limits =
+        if args.get("time").is_some() || args.get("depth").is_some() || args.get("nodes").is_some()
+        {
+            args.limits(0.0)?
+        } else {
+            Limits::nodes(20_000)
+        };
+    let out = args.get("out").ok_or("--out FILE is required")?;
+    let t = Instant::now();
+    let games = cfg.games;
+    let samples = generate(&cfg, |d, n| {
+        if d % 100 == 0 || d == games {
+            eprintln!(
+                "{d}/{games} games, {n} positions, {:.0}s",
+                t.elapsed().as_secs_f64()
+            );
+        }
+    });
+    let (mut r, mut y, mut dr) = (0, 0, 0);
+    for s in &samples {
+        match s.result {
+            2 => r += 1,
+            0 => y += 1,
+            _ => dr += 1,
+        }
+    }
+    tune::save(out, geo, &samples)?;
+    println!(
+        "{geo}: {} positions from {games} games (positions by result: Red won {r}, Yellow won {y}, drawn {dr}) -> {out}",
+        samples.len()
+    );
+    Ok(())
+}
+
+fn cmd_tune_fit(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let files = args
+        .get("data")
+        .ok_or("--data FILE[,FILE...] is required")?;
+    let mut samples = vec![];
+    for f in files.split(',').filter(|f| !f.is_empty()) {
+        samples.extend(tune::load(f, geo)?);
+    }
+    let start = weights_named(args.get("start").unwrap_or("handmade"), geo)?;
+    let start = tune::scaled(start, args.num("scale", 1)?);
+    let mut cfg = FitConfig {
+        epochs: args.num("epochs", 3000)?,
+        lr: args.num("lr", 0.5)?,
+        threads: args.num("threads", 4)?,
+        tied: args.flag("flat"),
+        ..Default::default()
+    };
+    if let Some(fz) = args.get("freeze") {
+        for name in fz.split(',').filter(|f| !f.is_empty()) {
+            let i = FEATURE_NAMES
+                .iter()
+                .position(|&n| n == name)
+                .ok_or_else(|| format!("unknown feature '{name}'"))?;
+            cfg.frozen.push(i);
+        }
+    }
+    let eval = c4engine::eval::Evaluator::new(geo, start);
+    let (train, valid) = tune::Dataset::split(&samples, args.num("valid-every", 10)?, &eval);
+    eprintln!(
+        "{geo}: {} training and {} validation positions",
+        train.len(),
+        valid.len()
+    );
+    let (w, rep) = fit(&train, &valid, start, &cfg, |t, e, v| {
+        eprintln!("epoch {t:>5}: train {e:.6}  valid {v:.6}");
+    });
+    println!("k = {:.6}", rep.k);
+    println!(
+        "error: train {:.6} -> {:.6}, validation {:.6} -> {:.6}",
+        rep.start_train, rep.end_train, rep.start_valid, rep.end_valid
+    );
+    println!("start:  {}", start.to_spec());
+    println!("fitted: {}", w.to_spec());
+    println!(
+        "raw:    {}",
+        rep.raw
+            .iter()
+            .map(|v| format!("{v:.2}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!("rust:   EvalWeights({:?})", w.0);
+    Ok(())
+}
+
+fn cmd_tune_spsa(args: &Args) -> Result<(), String> {
+    use c4engine::eval::NF;
+    use c4engine::spsa::{spsa, SpsaConfig};
+    let geo = args.size("9x9")?;
+    let start = weights_named(args.get("start").unwrap_or("tuned"), geo)?;
+    let mut cfg = SpsaConfig::new(geo);
+    cfg.rule = args.rule("swap")?;
+    if args.get("time").is_some() || args.get("depth").is_some() || args.get("nodes").is_some() {
+        cfg.limits = args.limits(0.0)?;
+    }
+    cfg.iterations = args.num("iterations", 1000)?;
+    cfg.pairs = args.num("pairs", 2)?;
+    cfg.random_plies = args.num("random", 4)?;
+    cfg.threads = args.num("threads", 1)?;
+    cfg.seed = args.num("seed", 1)?;
+    cfg.c_frac = args.num("c-frac", 0.1)?;
+    cfg.c_min = args.num("c-min", 3.0)?;
+    cfg.lr = args.num("lr", 1.0)?;
+    if let Some(only) = args.get("only") {
+        for name in only.split(',').filter(|f| !f.is_empty()) {
+            let (name, half) = match name.split_once('.') {
+                Some((n, h)) => (n, Some(h)),
+                None => (name, None),
+            };
+            let i = FEATURE_NAMES
+                .iter()
+                .position(|&n| n == name)
+                .ok_or_else(|| format!("unknown feature '{name}'"))?;
+            match half {
+                Some("open") => cfg.params.push(i),
+                Some("end") => cfg.params.push(NF + i),
+                None => cfg.params.extend([i, NF + i]),
+                Some(h) => return Err(format!("'{h}' is not open or end")),
+            }
+        }
+    }
+    let t = Instant::now();
+    let every = (cfg.iterations / 20).max(1);
+    let (w, rep) = spsa(start, &cfg, |k, theta| {
+        if k % every == 0 {
+            let w = EvalWeights(theta.map(|x| x.round() as i32));
+            eprintln!(
+                "iteration {k:>6} ({:.0}s): {}",
+                t.elapsed().as_secs_f64(),
+                w.to_spec()
+            );
+        }
+    });
+    println!(
+        "{} games, + side won {} more than the - side",
+        rep.games, rep.plus_minus
+    );
+    println!("start:  {}", start.to_spec());
+    println!("tuned:  {}", w.to_spec());
+    println!("rust:   EvalWeights({:?})", w.0);
     Ok(())
 }
 
@@ -453,7 +707,7 @@ fn cmd_bench(args: &Args) -> Result<(), String> {
         "size", "move", "depth", "nodes", "nps", "time"
     );
     for geo in sizes {
-        let mut engine = args.engine(geo, EvalWeights::default())?;
+        let mut engine = args.engine(geo, EvalWeights::tuned(geo))?;
         let mid = geo.cols / 2;
         let positions: Vec<(&str, Vec<usize>)> = vec![
             ("empty board", vec![]),
@@ -570,6 +824,23 @@ fn cmd_book_build(args: &Args) -> Result<(), String> {
         t.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+fn cmd_book_copy(args: &Args) -> Result<(), String> {
+    let out = args
+        .get("book")
+        .ok_or("--book PATH (the book to change) is required")?;
+    let from = Book::load(args.get("from").ok_or("--from PATH is required")?)?;
+    let mut book = Book::load(out)?;
+    for size in args.get("size").ok_or("--size is required")?.split(',') {
+        let geo = Geometry::parse(size)?;
+        book.copy_section(&from, geo);
+        println!(
+            "{geo}: {} positions",
+            book.section(geo).map_or(0, |s| s.entries.len())
+        );
+    }
+    book.save(out)
 }
 
 fn cmd_book_info(args: &Args) -> Result<(), String> {

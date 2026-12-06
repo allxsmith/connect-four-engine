@@ -72,3 +72,11 @@ cargo build --release   # recompile so the binary carries the new book
 Builds are reproducible: each position gets a fixed-depth search (with an
 optional node cap) and a cleared hash table, so the same command gives the
 same file on any number of threads.
+
+After the evaluation changes, rebuild a size from scratch into a new file and
+swap its section into the book, leaving the other sizes alone:
+
+```sh
+./target/release/c4 book build --size 9x9 --full 3 --depth 17 --out /tmp/9x9.c4b
+./target/release/c4 book copy --book book/opening.c4b --from /tmp/9x9.c4b --size 9x9
+```
