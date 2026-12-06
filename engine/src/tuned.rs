@@ -1,6 +1,6 @@
 //! Self-play tuned evaluation weights, one set per BGA board size.
 //!
-//! Produced by `c4 tune` (see `TUNING.md` for the exact runs). Feature order
+//! Produced by `c4 tune` (see `docs/docs/how-it-works/tuning.md` for the exact runs). Feature order
 //! is [`crate::eval::FEATURE_NAMES`].
 
 use crate::board::Geometry;

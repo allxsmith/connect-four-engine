@@ -1,0 +1,74 @@
+---
+title: Board sizes
+description: The five Connect Four boards Board Game Arena offers, and what the engine assumes about them.
+---
+
+BGA writes board sizes as **rows x columns**, the way the classic board is
+"6x7": six rows, seven columns. The engine uses the same notation everywhere.
+
+| Size  | Cells | Notes                                                      |
+| ----- | ----- | ---------------------------------------------------------- |
+| 6x7   | 42    | Classic, solved: the first player wins. Not used in Arena. |
+| 8x9   | 72    | A past Arena board.                                        |
+| 9x8   | 72    | The same cells, the other way round.                       |
+| 9x9   | 81    | The current Arena board, with the swap rule.               |
+| 10x10 | 100   | A past Arena board.                                        |
+
+## The boards
+
+Each diagram shows the board empty but for the first move the opening book
+plays on it.
+
+### 6x7
+
+<Board
+  size="6x7"
+  moves="4"
+  caption="The book's first move: the centre, proven a win."
+/>
+
+### 8x9
+
+<Board size="8x9" moves="7" caption="Book move 7, scored +88 for Red." />
+
+### 9x8
+
+<Board size="9x8" moves="5" caption="Book move 5, scored +220 for Red." />
+
+### 9x9
+
+<Board size="9x9" moves="3" caption="Book move 3, scored +171 for Red." />
+
+### 10x10
+
+<Board size="10x10" moves="4" caption="Book move 4, scored +104 for Red." />
+
+These are the first moves with no opening rule. Under pie and swap the first
+player's best opening is the one that leaves the game closest to even, which
+is a different question: see [opening rules](./opening-rules.mdx).
+
+## Why the shape matters
+
+The number of rows decides **zugzwang parity**: which player is forced to
+give way when the board fills up. On 6x7 the first player wants threats on
+odd rows and the second on even rows, the classic rule. With an odd number of
+rows, as on 9x9 and 9x8, the second player's "follow-up" strategy (always
+answering in the same column) breaks, and the simple rule matters much less.
+The engine derives the parity rule per size from which player fills the last
+column, and [tuning](../how-it-works/tuning.md) measured what it is worth on
+each board.
+
+A 10x10 board needs 110 bits with the engine's sentinel bit per column, so
+every [bitboard](../how-it-works/bitboards.mdx) is a native `u128`.
+
+## Not yet confirmed on BGA
+
+Two things are not yet checked on a live BGA table. The code assumes:
+
+1. "8x9" means 8 rows by 9 columns, the same way "6x7" means 6 rows by 7
+   columns.
+2. After a switch under pie or swap, Yellow moves next (Red has just placed
+   its disc).
+
+Both are easy to change once checked: sizes are parsed as rows x columns,
+and the turn order lives in `engine/src/opening.rs`.

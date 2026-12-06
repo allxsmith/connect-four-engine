@@ -1,0 +1,89 @@
+---
+title: Evaluation
+description: The sixteen features the engine scores a position by, from open windows to threat cells and zugzwang parity.
+---
+
+When the search cannot reach the end of the game it scores the position with
+the evaluation (`engine/src/eval.rs`): a weighted sum of 16 features, each
+counted for Red minus Yellow.
+
+## Threats
+
+The features that matter most are **threat cells**: empty cells that would
+complete four for one side. Here Red has three in a row along the bottom, and
+two threat cells, one at each end. Yellow can only block one of them.
+
+<Board
+  size="6x7"
+  moves="4,4,3,3,5"
+  threats="red"
+  caption="Red's threat cells, dashed. A double threat wins."
+/>
+
+A threat cell high in a column matters later, when the column fills up to
+it. Whether it will ever be played depends on **zugzwang parity**: as the
+board fills, each player is forced to play into cells they would rather
+leave. On 6x7 a threat on an odd row (counting from 1 at the bottom) is good
+for Red and one on an even row is good for Yellow, the classic odd/even
+rule. The engine derives the rule per board size from which player fills the
+last column, which reproduces odd/even on 6x7 and flips it on 9 rows x 8
+columns.
+
+<Board
+  size="6x7"
+  moves="1,1,2,2,3,7,7"
+  threats="both"
+  toMove="auto"
+  caption="Threat cells for both sides: red and yellow dashes."
+/>
+
+## The features
+
+| Name                        | What it counts                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `w1`, `w2`, `w3`            | four-cell windows holding 1, 2 or 3 discs of one colour only                                                  |
+| `threat_bad`, `threat_good` | threat cells on a row of the owner's bad or good zugzwang parity, with no opponent threat lower in the column |
+| `under_bad`, `under_good`   | the same, but with an opponent threat lower in the column                                                     |
+| `stacked`, `stacked_under`  | a threat directly on top of another own threat (free, or under an opponent threat)                            |
+| `centre`                    | discs weighted by how central their column is                                                                 |
+| `frozen`                    | threats directly above the playable cell, so the opponent cannot play in that column                          |
+| `shadowed`                  | threats with another own threat lower in the column, not directly below                                       |
+| `tempo`                     | a constant for the side to move                                                                               |
+| `zugzwang`                  | one side has a free threat on its good parity and the other has none                                          |
+| `near`                      | threats with one empty cell between them and the playable cell                                                |
+| `w2_good`                   | empty cells on the owner's good rows in windows holding two of its discs                                      |
+
+The first ten are the stage 1 hand-made evaluation split into separate
+terms: with the `handmade` preset the code gives exactly the stage 1 scores,
+which a test checks on thousands of random positions. The next four came
+with the first round of tuning, the last two with the second.
+
+## Opening and endgame weights
+
+Each feature has two weights. With `n` discs on a board of `c` cells the
+score is
+
+```text
+(open . f * (c - n) + end . f * n) / c
+```
+
+so the opening weights count early and the endgame weights late: a "tapered"
+evaluation, as in chess engines. The tuned weights tell a clear story: a
+threat is worth little early and a great deal late, the side to move has an
+edge early and is worse off late, and the zugzwang indicator triples in
+value as the board fills.
+
+## Weights
+
+Each board size has its own weights (`engine/src/tuned.rs`), fitted by
+[self-play tuning](./tuning.md). The CLI can pick any set for a match:
+
+| Name                   | Weights                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `tuned` (or `default`) | the self-play tuned weights for the board size, used unless told otherwise           |
+| `handmade`             | the stage 1 weights                                                                  |
+| `plain`                | a baseline with no threat or parity knowledge, to measure what those terms are worth |
+
+Any weight can be overridden by name, such as `--a "tuned,zugzwang=150"` in a
+[match](../cli/commands.md#match). A single number sets both weights of a
+feature, and `open/end` sets them apart: `"handmade,stacked=200/300"`.

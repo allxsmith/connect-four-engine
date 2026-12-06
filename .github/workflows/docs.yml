@@ -1,0 +1,73 @@
+name: Docs
+
+# Builds the docs site and checks it. Nothing here publishes the site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'engine/src/main.rs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.prettierrc.json'
+      - '.prettierignore'
+      - '*.md'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'engine/src/main.rs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - '.prettierrc.json'
+      - '.prettierignore'
+      - '*.md'
+      - '.github/workflows/docs.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Playwright 1.57 (for the screenshots) has no browser build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: CLI reference matches the engine's help text
+        run: pnpm gen:cli:check
+      - name: Formatting
+        run: pnpm format:check
+      - name: Build (broken links fail it)
+        run: pnpm build
+
+      # Pictures of the built site for reviewing a pull request, kept as a
+      # workflow artifact for a week.
+      - name: Screenshots
+        if: github.event_name == 'pull_request'
+        run: |
+          pnpm --filter docs exec playwright install --with-deps chromium
+          pnpm --filter docs serve --port 3000 --no-open > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
+          pnpm --filter docs screenshots http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: docs-screenshots
+          path: screenshots/
+          retention-days: 7

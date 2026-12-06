@@ -1,0 +1,49 @@
+---
+title: Contributing
+description: How changes are made, and the rule that every change keeps these docs current.
+---
+
+## Docs change with the code
+
+The documentation is kept current in every pull request. A change to the
+engine's behaviour, the CLI or the opening book updates the matching page here
+in the same pull request. The pull request template has a checklist item for
+it: tick "Docs updated", or say why no docs change is needed.
+
+| If you change                                | Update                                                                                                                      |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| A CLI command or flag (`engine/src/main.rs`) | Run `pnpm gen:cli` to regenerate the [CLI reference](../cli/usage.md), and update [the commands guide](../cli/commands.md). |
+| The search, evaluation or time manager       | The matching page under [How it works](../how-it-works/overview.md).                                                        |
+| The evaluation weights                       | [Self-play tuning](../how-it-works/tuning.md), with the match results.                                                      |
+| The opening book                             | [Opening book](../opening-book/overview.mdx) numbers, from `c4 book info`.                                                  |
+| A new stage or plan                          | The [roadmap](../roadmap/index.md).                                                                                         |
+
+CI fails when the CLI reference is out of date with the engine's help text.
+
+## Checks
+
+Run what CI runs before you push:
+
+```sh
+cargo build --release
+cargo test --release
+cargo clippy --release --all-targets -- -D warnings
+pnpm install
+pnpm gen:cli:check
+pnpm format:check
+pnpm build
+```
+
+## Measuring strength
+
+A change meant to make the engine stronger needs a match to show it, not just
+a feeling. Paired games with the seats exchanged remove the first-move
+advantage:
+
+```sh
+./target/release/c4 match --size 9x9 --rule swap --pairs 100 --time 0.1 --threads 4 \
+    --a tuned --b handmade
+```
+
+Put the score, the wins, losses and draws, and the settings in the pull
+request.

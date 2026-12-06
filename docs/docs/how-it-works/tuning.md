@@ -1,25 +1,17 @@
-# Self-play tuning (stage 3)
+---
+title: Self-play tuning
+description: How the evaluation weights were fitted to self-play results and tuned on match results, with every run and result.
+---
 
-The evaluation is a weighted sum of 16 features (`src/eval.rs`), each counted
+The evaluation is a weighted sum of 16 features (`engine/src/eval.rs`), each counted
 for Red minus Yellow, with an opening and an endgame weight per feature. Because it is linear in the weights, the weights can be
 fitted to game results by logistic regression, the method chess programmers
-call Texel tuning. Each board size gets its own weights (`src/tuned.rs`).
+call Texel tuning. Each board size gets its own weights (`engine/src/tuned.rs`).
 
 ## The features
 
-| Name | What it counts |
-|---|---|
-| `w1`, `w2`, `w3` | four-cell windows holding 1, 2 or 3 discs of one colour only |
-| `threat_bad`, `threat_good` | threat cells (an empty cell that would complete four) on a row of the owner's bad or good zugzwang parity, with no opponent threat lower in the column |
-| `under_bad`, `under_good` | the same, but with an opponent threat lower in the column |
-| `stacked`, `stacked_under` | a threat directly on top of another own threat (free, or under an opponent threat) |
-| `centre` | discs weighted by how central their column is |
-| `frozen` | threats directly above the playable cell, so the opponent cannot play in that column |
-| `shadowed` | threats with another own threat lower in the column, not directly below |
-| `tempo` | a constant for the side to move |
-| `zugzwang` | one side has a free threat on its good parity and the other has none |
-| `near` | threats with one empty cell between them and the playable cell (round 2) |
-| `w2_good` | empty cells on the owner's good rows in windows holding two of its discs (round 2) |
+The [evaluation page](./evaluation.mdx) lists the 16 features and what each
+counts.
 
 The first ten are the stage 1 evaluation split into separate terms: with the
 `handmade` preset the new code gives exactly the old scores, which a test
@@ -29,7 +21,7 @@ round of tuning, the last two with the second.
 Each feature has two weights. With `n` discs on a board of `c` cells the
 score is `(open . f * (c - n) + end . f * n) / c`, so the opening weights
 count early and the endgame weights late (a "tapered" evaluation, as in
-chess engines). Equal pairs give the plain evaluation, and the first round's
+chess engines). Equal pairs give a flat (untapered) evaluation, and the first round's
 weights are equal pairs.
 
 ## The method
@@ -49,13 +41,15 @@ weights are equal pairs.
 
 ## The runs
 
-| Size | Rounds | Games | Positions | Error before | Error after |
-|---|---|---|---|---|---|
-| 9x9 | 2 | 32,000 | 1,372,829 | 0.2246 | 0.1992 |
-| 10x10 | 2 | 24,000 | 1,155,996 | 0.2152 (from 9x9 weights) | 0.2104 |
-| 8x9 | 1 | 10,000 | 388,053 | 0.2047 (from 9x9 weights) | 0.1975 |
-| 9x8 | 1 | 10,000 | 407,583 | 0.1959 (from 9x9 weights) | 0.1945 |
-| 6x7 | 1 | 10,000 | 254,698 | 0.1846 (from 9x9 weights) | 0.1568 |
+![A tuning run on 9x9 in the terminal](/img/screenshots/tune-9x9.png)
+
+| Size  | Rounds | Games  | Positions | Error before              | Error after |
+| ----- | ------ | ------ | --------- | ------------------------- | ----------- |
+| 9x9   | 2      | 32,000 | 1,372,829 | 0.2246                    | 0.1992      |
+| 10x10 | 2      | 24,000 | 1,155,996 | 0.2152 (from 9x9 weights) | 0.2104      |
+| 8x9   | 1      | 10,000 | 388,053   | 0.2047 (from 9x9 weights) | 0.1975      |
+| 9x8   | 1      | 10,000 | 407,583   | 0.1959 (from 9x9 weights) | 0.1945      |
+| 6x7   | 1      | 10,000 | 254,698   | 0.1846 (from 9x9 weights) | 0.1568      |
 
 9x9 started from the hand-made weights; the other sizes started from the
 first 9x9 fit, so their "before" is already better than hand-made. The
@@ -92,18 +86,18 @@ seconds a move, no book, paired games with seats exchanged).
    triples in value. But in play it scored only 51.4% against round 1
    (202, 191, 7 in 400 games): a better fit to game results is not the same
    as better moves.
-4. **SPSA** (`c4 tune spsa`, `src/spsa.rs`): starting from that fit, 6,000
+4. **SPSA** (`c4 tune spsa`, `engine/src/spsa.rs`): starting from that fit, 6,000
    iterations of two game pairs at 20,000 nodes a move (24,000 games), each
    nudging every weight up or down at random and moving towards whichever
    side won. This is what helped:
 
-| Weights | Board | Opponent | Games | Score | Wins, losses, draws |
-|---|---|---|---|---|---|
-| tapered Texel fit | 9x9 | round 1 | 400 | 51.4% | 202, 191, 7 |
-| SPSA | 9x9 | round 1 | 800 | 53.4% | 424, 370, 6 |
-| SPSA, 0.3 s a move | 9x9 | round 1 | 200 | 51.0% | 102, 98, 0 |
-| SPSA (9x9 weights) | 10x10 | round 1 | 600 | 53.5% | 320, 278, 2 |
-| SPSA tuned again on 10x10 (20,000 games) | 10x10 | round 1 | 400 | 50.5% | 201, 197, 2 |
+| Weights                                  | Board | Opponent | Games | Score | Wins, losses, draws |
+| ---------------------------------------- | ----- | -------- | ----- | ----- | ------------------- |
+| tapered Texel fit                        | 9x9   | round 1  | 400   | 51.4% | 202, 191, 7         |
+| SPSA                                     | 9x9   | round 1  | 800   | 53.4% | 424, 370, 6         |
+| SPSA, 0.3 s a move                       | 9x9   | round 1  | 200   | 51.0% | 102, 98, 0          |
+| SPSA (9x9 weights)                       | 10x10 | round 1  | 600   | 53.5% | 320, 278, 2         |
+| SPSA tuned again on 10x10 (20,000 games) | 10x10 | round 1  | 400   | 50.5% | 201, 197, 2         |
 
 The 9x9 SPSA weights now serve both 9x9 and 10x10. A second SPSA run on
 10x10 itself did no better, so it was not kept, and the 10x10 data
@@ -111,6 +105,8 @@ generation was stopped early for the same reason. The gain is about +20 Elo,
 small next to round 1's +80 to +90: the evaluation is close to what these
 features can say, and new knowledge (more of the zugzwang theory) or a
 different kind of evaluation is where the next real gain is.
+
+![The round 2 weights against round 1](/img/screenshots/round2-ship.png)
 
 Commands for round 2:
 
@@ -145,21 +141,21 @@ Round 1 weights against the stage 1 hand-made evaluation, 0.1 seconds a move,
 swap rule, no book, paired games with seats exchanged:
 
 | Board | Games | Tuned scores | Wins, losses, draws | Elo (95% range) |
-|---|---|---|---|---|
-| 9x9 | 400 | 61.5% | 245, 153, 2 | +81 (46 to 116) |
-| 10x10 | 400 | 62.7% | 250, 148, 2 | +91 (56 to 126) |
-| 8x9 | 200 | 59.2% | 118, 81, 1 | +65 (16 to 114) |
-| 9x8 | 200 | 59.2% | 118, 81, 1 | +65 (16 to 114) |
-| 6x7 | 200 | 50.2% | 91, 90, 19 | +2 (-44 to 48) |
+| ----- | ----- | ------------ | ------------------- | --------------- |
+| 9x9   | 400   | 61.5%        | 245, 153, 2         | +81 (46 to 116) |
+| 10x10 | 400   | 62.7%        | 250, 148, 2         | +91 (56 to 126) |
+| 8x9   | 200   | 59.2%        | 118, 81, 1          | +65 (16 to 114) |
+| 9x8   | 200   | 59.2%        | 118, 81, 1          | +65 (16 to 114) |
+| 6x7   | 200   | 50.2%        | 91, 90, 19          | +2 (-44 to 48)  |
 
 The whole stage 3 engine (both rounds and the rebuilt book) against the
 engine on main before it (hand-made evaluation, stage 2 book), same settings
 but with books:
 
-| Board | Games | Stage 3 scores | Wins, losses, draws | Elo (95% range) |
-|---|---|---|---|---|
-| 9x9 | 400 | 66.2% | 263, 133, 4 | +117 (81 to 153) |
-| 10x10 | 400 | 67.1% | 268, 131, 1 | +124 (88 to 160) |
+| Board | Games | Stage 3 scores | Wins, losses, draws | Elo (95% range)  |
+| ----- | ----- | -------------- | ------------------- | ---------------- |
+| 9x9   | 400   | 66.2%          | 263, 133, 4         | +117 (81 to 153) |
+| 10x10 | 400   | 67.1%          | 268, 131, 1         | +124 (88 to 160) |
 
 ## Next
 

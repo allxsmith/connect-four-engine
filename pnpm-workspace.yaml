@@ -1,0 +1,13 @@
+packages:
+  - docs
+
+# No dependency may run install or build scripts unless it is allowed here
+# with a reason. None needs one today.
+onlyBuiltDependencies: []
+# core-js: its postinstall only prints a funding banner.
+ignoredBuiltDependencies:
+  - core-js
+
+# Refuse versions published less than three days ago: freshly published
+# malicious releases are usually pulled within hours.
+minimumReleaseAge: 4320

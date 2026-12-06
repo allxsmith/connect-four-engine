@@ -1,20 +1,12 @@
-[package]
-name = "connect-four-engine"
+[workspace]
+resolver = "2"
+members = ["engine"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-description = "A Connect Four engine for every Board Game Arena variant: bitboards up to 10x10, alpha-beta search, pie and swap openings"
 license = "MIT"
-readme = "README.md"
-
-[lib]
-name = "c4engine"
-path = "src/lib.rs"
-
-[[bin]]
-name = "c4"
-path = "src/main.rs"
-
-[dependencies]
+repository = "https://github.com/allxsmith/connect-four-engine"
 
 [profile.release]
 opt-level = 3

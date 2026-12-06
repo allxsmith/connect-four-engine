@@ -1,0 +1,80 @@
+/* A terminal around shell blocks: dark in both colour modes. */
+.terminal {
+  margin-bottom: var(--ifm-leading);
+  border-radius: 0.9rem;
+  overflow: hidden;
+  background: #070d1c;
+  border: 1px solid #1b2a52;
+  box-shadow: 0 8px 22px rgba(11, 18, 38, 0.18);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  background: #111c3a;
+}
+
+.dots {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.dots i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #ff5a5f;
+}
+
+.dots i:nth-child(2) {
+  background: #ffd34d;
+}
+
+.dots i:nth-child(3) {
+  background: #7ea6ff;
+}
+
+.title {
+  color: #aab6d3;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: var(--ifm-font-family-base);
+}
+
+/* The stock block inside: no second frame, and the terminal's own colours. */
+.terminal :global(.theme-code-block) {
+  margin-bottom: 0;
+  border-radius: 0;
+  box-shadow: none;
+  --prism-background-color: #070d1c !important;
+  --prism-color: #e6ebf5 !important;
+}
+
+.terminal :global(pre) {
+  background: #070d1c !important;
+  color: #e6ebf5 !important;
+}
+
+.terminal :global(.token-line) {
+  color: #e6ebf5;
+}
+
+.terminal :global(.token.comment) {
+  color: #7f8bab !important;
+}
+
+.terminal :global(.token.function),
+.terminal :global(.token.builtin) {
+  color: #ffd34d !important;
+}
+
+.terminal :global(.token.parameter),
+.terminal :global(.token.operator) {
+  color: #8bafff !important;
+}
+
+.terminal :global(.token.string) {
+  color: #ff9a9d !important;
+}

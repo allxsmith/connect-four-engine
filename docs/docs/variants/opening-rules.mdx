@@ -1,0 +1,74 @@
+---
+title: Opening rules
+description: No rule, pie and swap, and how the engine plays each one.
+---
+
+Connect Four favours the first player: on 6x7 the first player wins with
+perfect play. BGA offers two rules that take that edge away.
+
+| Rule   | How it starts                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------- |
+| `none` | Red moves first, and the game goes on.                                                             |
+| `pie`  | After Red's first disc, the second player may switch colours.                                      |
+| `swap` | The first player places three discs (red, yellow, red), then the second player may switch colours. |
+
+Pass the rule to any command with `--rule none|pie|swap`.
+
+Under pie and swap the discs keep their colours when players switch: the
+discs still alternate red, yellow, red, and the switch only changes who plays
+which colour. That is why every diagram on this site colours discs by move
+number.
+
+## Pie
+
+The first player places one red disc. The second player then decides: keep
+Yellow, or take Red and the disc on the board.
+
+<Board
+  size="9x9"
+  moves="5"
+  caption="Pie on 9x9: a red disc in the centre column. Take it, or leave it?"
+/>
+
+## Swap
+
+The first player places three discs: red, yellow, red. Then the second player
+picks a colour. Step through this one from a real self-play game on 9x9; the
+second player swapped, took Red, and won.
+
+<Game
+  size="9x9"
+  moves="2,4,5,5,5,5,4,5,5,5,2,2,2,7"
+  start={3}
+  notes={{
+    3: 'The three opening discs are down. The second player swaps and takes Red.',
+    4: 'Yellow is now the first player, and moves next.',
+  }}
+/>
+
+## How the engine decides
+
+- **As the second player** it switches colours exactly when Yellow is worse
+  off: when the [opening book](../opening-book/overview.mdx) or, past the
+  book, the search scores the position below zero for Yellow.
+- **As the first player** under pie or swap it picks the opening discs that
+  leave the position closest to even, because the opponent will take
+  whichever colour is better.
+
+The book holds the first player's chosen openings for every size:
+
+| Size  | Pie opening     | Swap opening          |
+| ----- | --------------- | --------------------- |
+| 6x7   | 3 (+5 for Red)  | 1,1,2 (a proven draw) |
+| 8x9   | 4 (-2 for Red)  | 1,1,2 (+0 for Red)    |
+| 9x8   | 1 (-9 for Red)  | 2,7,2 (+0 for Red)    |
+| 9x9   | 5 (-30 for Red) | 1,9,1 (+1 for Red)    |
+| 10x10 | 3 (+20 for Red) | 3,3,5 (-2 for Red)    |
+
+<Board
+  size="9x9"
+  moves="1,9,1"
+  caption="The engine's swap opening on 9x9: about as even as it can find."
+/>
+
+Run `c4 book info` to print these from the book built into your binary.
