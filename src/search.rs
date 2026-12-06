@@ -10,8 +10,10 @@
 //!   the opponent the win.
 
 use crate::board::{winning_cells, Board, Geometry, MAX_COLS};
+use crate::book::Book;
 use crate::eval::{EvalWeights, Evaluator};
 use crate::tt::{Bound, TranspositionTable, NO_MOVE};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Score of a win on the next ply is `MATE - (plies + 1)`: wins are scored by
@@ -113,6 +115,7 @@ pub struct Engine {
     stop: bool,
     deadline: Option<Instant>,
     node_limit: Option<u64>,
+    book: Option<Arc<Book>>,
     /// Print one line per completed iteration to stderr.
     pub verbose: bool,
 }
@@ -127,12 +130,24 @@ impl Engine {
             stop: false,
             deadline: None,
             node_limit: None,
+            book: None,
             verbose: false,
         }
     }
 
     pub fn with_defaults(geo: Geometry) -> Engine {
         Engine::new(geo, EvalWeights::default(), 64)
+    }
+
+    /// Give the engine an opening book (or take it away with `None`).
+    /// [`crate::opening::choose_action`] consults it before searching;
+    /// [`Engine::search`] itself never does, so book building stays pure.
+    pub fn set_book(&mut self, book: Option<Arc<Book>>) {
+        self.book = book;
+    }
+
+    pub fn book(&self) -> Option<&Book> {
+        self.book.as_deref()
     }
 
     pub fn evaluator(&self) -> &Evaluator {

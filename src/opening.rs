@@ -9,6 +9,7 @@
 //! Seats never change; colours can. `Seat::First` is whoever starts as Red.
 
 use crate::board::{Board, Color, Geometry};
+use crate::book::BookScore;
 use crate::search::{Engine, Limits, SearchInfo};
 use std::collections::HashSet;
 use std::fmt;
@@ -211,8 +212,14 @@ pub struct Choice {
 }
 
 /// Pick the engine's action for the seat to act, under any opening rule.
+///
+/// The engine's opening book, if it has one, is consulted first: for the
+/// switch decision, for the first player's opening discs, and for moves.
 pub fn choose_action(engine: &mut Engine, game: &Game, limits: Limits) -> Choice {
     let b = &game.board;
+    if let Some(c) = book_action(engine, game) {
+        return c;
+    }
     if game.decision_pending() {
         return decide_swap(engine, b, limits);
     }
@@ -226,6 +233,63 @@ pub fn choose_action(engine: &mut Engine, game: &Game, limits: Limits) -> Choice
         action,
         note: String::new(),
         info: Some(info),
+    }
+}
+
+/// The book's answer for the seat to act, if the book covers the position.
+pub fn book_action(engine: &Engine, game: &Game) -> Option<Choice> {
+    let book = engine.book()?;
+    let b = &game.board;
+    if game.outcome().is_some() {
+        return None;
+    }
+    if game.decision_pending() {
+        // Yellow is to move and the second player holds Yellow unless they switch.
+        let m = book.probe(b)?;
+        let action = swap_for(m.score);
+        return Some(Choice {
+            action,
+            info: None,
+            note: format!(
+                "book: position scores {} for Yellow (depth {}), so {}",
+                m.score,
+                m.depth,
+                if action == Action::Swap {
+                    "switching to Red"
+                } else {
+                    "keeping Yellow"
+                }
+            ),
+        });
+    }
+    let drops_left = game.rule.opening_drops().saturating_sub(b.plies());
+    if drops_left > 0 {
+        let (plan, red) = book.balanced_plan(b, drops_left)?;
+        let shown: Vec<String> = plan.iter().map(|c| (c + 1).to_string()).collect();
+        return Some(Choice {
+            action: Action::Drop(plan[0]),
+            info: None,
+            note: format!(
+                "book: balanced opening plan {} scores {} for Red",
+                shown.join(","),
+                red
+            ),
+        });
+    }
+    let m = book.probe(b)?;
+    Some(Choice {
+        action: Action::Drop(m.col),
+        info: None,
+        note: format!("book move, score {} (depth {})", m.score, m.depth),
+    })
+}
+
+/// Switch exactly when Yellow (the side to move at the decision) is worse off.
+pub fn swap_for(yellow: BookScore) -> Action {
+    match yellow {
+        BookScore::Eval(s) if s < 0 => Action::Swap,
+        BookScore::Loss(_) => Action::Swap,
+        _ => Action::Keep,
     }
 }
 
