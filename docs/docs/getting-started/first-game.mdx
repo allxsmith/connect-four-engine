@@ -1,0 +1,60 @@
+---
+title: Play a first game
+description: Play the engine from the command line, read its board, and use BGA-style clocks.
+---
+
+Start a game on the Arena setup, 9x9 with the swap rule, giving the engine one
+second a move:
+
+```sh
+./target/release/c4 play --size 9x9 --rule swap --you first --time 1
+```
+
+![A 9x9 swap game in the terminal](/img/screenshots/play-9x9-swap.png)
+
+## Moves
+
+You play by typing a column number; columns are numbered from 1 on the left.
+Under pie or swap, type `swap` or `keep` when asked. `hint` asks the engine
+for its move and `quit` ends the game. Red (`X` in the terminal) moves first
+and Yellow (`O`) second. On this site the
+same game looks like this:
+
+<Board
+  size="9x9"
+  moves="5,5,4,6"
+  toMove="auto"
+  caption="After 5, 5, 4, 6: X is Red, O is Yellow."
+/>
+
+Anywhere a command takes a list of moves, write them comma separated
+(`4,4,5,10`) or, on boards up to 9 columns, as plain digits (`445`).
+
+## Options
+
+| Option       | What it does                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `--size`     | Board size as rows x columns: `6x7`, `8x9`, `9x8`, `9x9`, `10x10`.                           |
+| `--rule`     | Opening rule: `none`, `pie` or `swap`. See [opening rules](../variants/opening-rules.mdx).   |
+| `--you`      | Whether you are the `first` or `second` player.                                              |
+| `--time`     | Seconds the engine thinks per move.                                                          |
+| `--clock`    | A BGA-style clock instead: seconds in the bank plus seconds added per move, such as `180+5`. |
+| `--overhead` | Seconds kept back each move for the browser and network.                                     |
+
+## On a clock
+
+BGA tables run on a clock. To play the engine the same way, with three minutes
+in the bank and five seconds added per move:
+
+```sh
+./target/release/c4 play --size 9x9 --rule swap --clock 180+5
+```
+
+The [time manager](../how-it-works/time-manager.md) spreads the bank over the
+moves the engine expects to play, and keeps a reserve so it cannot lose on
+time.
+
+## Next
+
+- Ask it about a position with [`c4 analyze`](../cli/commands.md#analyze).
+- Watch it [play itself](../cli/commands.md#selfplay).

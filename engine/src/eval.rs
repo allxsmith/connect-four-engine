@@ -122,7 +122,7 @@ impl EvalWeights {
         EvalWeights::flat([1, 4, 16, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0])
     }
 
-    /// The self-play tuned weights for a board size (see `TUNING.md`). A size
+    /// The self-play tuned weights for a board size (see `docs/docs/how-it-works/tuning.md`). A size
     /// that was not tuned gets the weights of the nearest tuned size.
     pub fn tuned(geo: Geometry) -> Self {
         crate::tuned::weights_for(geo)

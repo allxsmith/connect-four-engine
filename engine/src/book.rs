@@ -24,7 +24,7 @@
 //! (30000 - plies to the end) for a win or loss, or plus or minus 29000 when
 //! the distance is not known (weak solver results).
 //!
-//! The book is rebuilt or extended with `c4 book build`; see `book/README.md`.
+//! The book is rebuilt or extended with `c4 book build`; see the Opening book pages of the docs site (`docs/docs/opening-book/`).
 
 use crate::board::{Board, Geometry};
 use crate::opening::OpeningRule;

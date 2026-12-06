@@ -1,0 +1,300 @@
+/*
+ * The homepage hero. Dark in both colour modes on purpose: the board is the
+ * picture, and it reads best under stage lights.
+ */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 4.5rem 0 4rem;
+  background: radial-gradient(
+    120% 90% at 80% 10%,
+    #16307a 0%,
+    #0b1226 55%,
+    #070d1c 100%
+  );
+  color: #e6ebf5;
+}
+
+.glow {
+  position: absolute;
+  inset: auto -10% -40% auto;
+  width: 60%;
+  height: 80%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    rgba(229, 56, 59, 0.25),
+    transparent
+  );
+  filter: blur(20px);
+}
+
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 3rem;
+  align-items: center;
+}
+
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 1rem;
+  color: #ffd34d;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.dotRed,
+.dotYellow {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+.dotRed {
+  background: #ff5a5f;
+}
+.dotYellow {
+  background: #ffd34d;
+}
+.dotYellow:last-of-type {
+  margin-right: 0.5rem;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--c4-font-display);
+  font-weight: 700;
+  font-size: clamp(2.5rem, 5vw, 4rem);
+  line-height: 1.05;
+  color: #fff;
+}
+
+.tagline {
+  margin: 1.1rem 0 1.4rem;
+  max-width: 34rem;
+  font-size: 1.15rem;
+  color: #c4cee6;
+}
+
+.features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.feature {
+  display: inline-block;
+  padding: 0.3rem 0.85rem;
+  border: 1.5px solid rgba(126, 166, 255, 0.45);
+  border-radius: 999px;
+  color: #dbe4ff;
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    color 0.2s;
+}
+
+.feature:hover,
+.featureOn {
+  background: #ffd34d;
+  border-color: #ffd34d;
+  color: #0b1226;
+  text-decoration: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.primary {
+  background: #c62f32;
+  border-color: #c62f32;
+  color: #fff;
+}
+.primary:hover {
+  background: #a8262a;
+  border-color: #a8262a;
+  color: #fff;
+}
+
+.secondary {
+  background: transparent;
+  border: 2px solid #7ea6ff;
+  color: #dbe4ff;
+}
+.secondary:hover {
+  background: rgba(126, 166, 255, 0.15);
+  color: #fff;
+}
+
+.boardWrap {
+  max-width: 34rem;
+  width: 100%;
+  justify-self: center;
+}
+
+.board {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.45));
+  transition: filter 0.3s;
+}
+
+.boardLit {
+  filter: drop-shadow(0 0 22px rgba(255, 211, 77, 0.75));
+}
+
+.frame {
+  fill: #2453d6;
+}
+
+.discs {
+  transition: opacity 0.6s;
+}
+
+.fading {
+  opacity: 0;
+}
+
+.disc {
+  animation: drop 0.42s cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+
+@keyframes drop {
+  0% {
+    transform: translateY(var(--fall));
+  }
+  80% {
+    transform: translateY(0);
+  }
+  90% {
+    transform: translateY(-6px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+.red {
+  fill: #ff5a5f;
+}
+
+.yellow {
+  fill: #ffd34d;
+}
+
+.win {
+  fill: none;
+  stroke: #4ade80;
+  stroke-width: 5;
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    stroke-opacity: 0.45;
+  }
+  to {
+    stroke-opacity: 1;
+  }
+}
+
+.columnBand {
+  fill: rgba(255, 211, 77, 0.35);
+}
+
+.bookRing {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-dasharray: 5 4;
+}
+
+.threatRed,
+.threatYellow {
+  fill: none;
+  stroke-width: 3;
+  stroke-dasharray: 3 3;
+}
+.threatRed {
+  stroke: #ff5a5f;
+}
+.threatYellow {
+  stroke: #ffd34d;
+}
+
+.boardBar {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.chip {
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dbe4ff;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.8rem;
+}
+
+.swapChip {
+  background: #ffd34d;
+  color: #0b1226;
+  font-weight: 700;
+  animation: pop 0.3s ease-out;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.lightNote {
+  min-height: 1.5rem;
+  margin: 0.6rem 0 0;
+  text-align: center;
+  color: #ffd34d;
+  font-size: 0.9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disc,
+  .win,
+  .swapChip {
+    animation: none;
+  }
+}
+
+@media (max-width: 996px) {
+  .hero {
+    padding: 3rem 0;
+  }
+  .inner {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+}

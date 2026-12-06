@@ -1,0 +1,46 @@
+---
+title: Introduction
+description: What the Connect Four engine is, what it plays, and where to start.
+---
+
+The Connect Four engine plays every variant [Board Game Arena](https://boardgamearena.com)
+(BGA) offers: all five board sizes, and the no-rule, pie and swap openings. It
+is written in Rust with no dependencies, and you drive it from the command
+line with `c4`.
+
+<Board
+  size="9x9"
+  moves="2,4,5,5,5,5,4,5"
+  caption="The BGA Arena setup: 9x9 with the swap rule."
+  toMove="auto"
+/>
+
+## What it can do today
+
+- **Play you** on any BGA board, with BGA-style clocks (`c4 play`).
+- **Analyse a position**, or prove a 6x7 position won, drawn or lost (`c4 analyze`).
+- **Play itself** and run matches between two evaluations (`c4 selfplay`, `c4 match`).
+- **Look things up in its opening book** (`c4 book probe`).
+- **Tune its own evaluation** from self-play games (`c4 tune`).
+
+## How it got here
+
+The engine is being built in stages. Each one is documented on this site.
+
+1. **Stage 1:** bitboards up to 10x10, alpha-beta search, a hand-made
+   evaluation, the pie and swap decisions, the CLI, self-play and tests.
+2. **Stage 2:** an [opening book](../opening-book/overview.mdx) built by deep
+   offline search, with proven results on 6x7.
+3. **Stage 3:** the evaluation [tuned by self-play](../how-it-works/tuning.md),
+   one set of weights per board size, a rebuilt book and a
+   [time manager](../how-it-works/time-manager.md) for BGA clocks.
+
+What comes next is on the [roadmap](../roadmap/index.md).
+
+## Where to go next
+
+- [Install and build](./install.md) the engine.
+- [Play a first game](./first-game.mdx) against it.
+- Read how BGA's [board sizes](../variants/board-sizes.mdx) and
+  [opening rules](../variants/opening-rules.mdx) work.
+- See [how it thinks](../how-it-works/overview.md).

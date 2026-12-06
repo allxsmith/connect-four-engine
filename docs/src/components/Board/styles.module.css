@@ -1,0 +1,97 @@
+.figure {
+  margin: 1.5rem auto;
+  max-width: 26rem;
+  text-align: center;
+}
+
+.compact {
+  margin: 0;
+  max-width: none;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.frame {
+  fill: var(--c4-board);
+  stroke: var(--c4-board-shade);
+  stroke-width: 2;
+}
+
+.cell {
+  fill: var(--c4-hole);
+  stroke: var(--c4-board-shade);
+  stroke-width: 2;
+}
+
+.red {
+  fill: var(--c4-red);
+  stroke: var(--c4-red-deep);
+}
+
+.yellow {
+  fill: var(--c4-yellow);
+  stroke: var(--c4-yellow-deep);
+}
+
+.threat {
+  fill: none;
+  stroke: var(--c4-board);
+  stroke-width: 3;
+  stroke-dasharray: 3 3;
+}
+
+.threatRed {
+  stroke: var(--c4-red);
+}
+
+.threatYellow {
+  stroke: var(--c4-yellow-deep);
+}
+
+.last {
+  fill: rgba(11, 18, 38, 0.55);
+}
+
+.win {
+  fill: none;
+  stroke: var(--c4-win);
+  stroke-width: 4;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--ifm-font-color-base);
+  stroke-width: 3;
+}
+
+.colNum {
+  fill: var(--ifm-color-emphasis-700);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 13px;
+}
+
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.65rem;
+  border-radius: 999px;
+  background: var(--c4-board);
+  color: #fff;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+  font-size: 0.8rem;
+}

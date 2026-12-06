@@ -1,0 +1,98 @@
+.wrap {
+  max-width: 40rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.board {
+  width: 15rem;
+  height: auto;
+  margin-bottom: 1.5rem;
+}
+
+.frame {
+  fill: var(--c4-board);
+}
+
+.red {
+  fill: var(--c4-red);
+}
+
+.hover {
+  animation: wobble 1.6s ease-in-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.q {
+  fill: #fff;
+  font-family: var(--c4-font-display);
+  font-weight: 700;
+  font-size: 18px;
+  pointer-events: none;
+  animation: wobble 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+}
+
+@keyframes wobble {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover,
+  .q {
+    animation: none;
+  }
+}
+
+.title {
+  font-size: 2.2rem;
+}
+
+.lead {
+  font-size: 1.1rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.next {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 1.2rem;
+  border: 2px solid var(--ifm-color-emphasis-200);
+  border-left: 6px solid var(--c4-yellow);
+  border-radius: 0.9rem;
+  color: inherit;
+}
+
+.card:hover {
+  border-color: var(--ifm-color-primary);
+  border-left-color: var(--c4-red);
+  color: inherit;
+  text-decoration: none;
+}
+
+.cardLabel {
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+  font-size: 1.15rem;
+}
+
+.cardDetail {
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-800);
+}

@@ -1,0 +1,41 @@
+---
+title: The Arena setup
+description: BGA's Arena mode for Connect Four, 9x9 with the swap rule, and the rules on automated play.
+---
+
+BGA's Arena mode is locked to one setup: **9x9 with the swap rule**. It is
+the board the engine is tuned hardest for, and the one its opening book
+searches deepest (every position up to the swap decision, at depth 16 to 17).
+
+<Board size="9x9" moves="1,9,1" caption="The engine's swap opening on 9x9." />
+
+Play it:
+
+```sh
+./target/release/c4 play --size 9x9 --rule swap --clock 180+5
+```
+
+## Strength on 9x9
+
+The stage 3 engine (tuned weights and a rebuilt book) against the engine
+before it (hand-made evaluation, stage 2 book), 0.1 seconds a move, paired
+games with seats exchanged:
+
+| Board and rule | Games | Stage 3 scores | Wins, losses, draws | Elo (95% range)  |
+| -------------- | ----- | -------------- | ------------------- | ---------------- |
+| 9x9 swap       | 400   | 66.2%          | 263, 133, 4         | +117 (81 to 153) |
+| 10x10 swap     | 400   | 67.1%          | 268, 131, 1         | +124 (88 to 160) |
+
+## Automated play on BGA
+
+:::warning
+
+BGA's terms of use forbid automated play, and an account that uses a bot
+can be closed. Playing the engine on BGA should be limited to friendly,
+unrated games with players who know it is an engine, or be cleared with BGA
+first. Never use it in rated games against strangers.
+
+:::
+
+Browser control (reading the board and clock from the page and playing
+moves) is a later stage on the [roadmap](../roadmap/index.md).

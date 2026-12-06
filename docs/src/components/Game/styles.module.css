@@ -1,0 +1,89 @@
+.game {
+  max-width: 26rem;
+  margin: 1.5rem auto;
+  padding: 1rem;
+  border: 2px solid var(--ifm-color-emphasis-200);
+  border-radius: 1.25rem;
+  background: var(--ifm-background-surface-color);
+}
+
+.game:focus-visible {
+  outline: 3px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.btn {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: none;
+  border-radius: 50%;
+  background: var(--c4-board);
+  color: #fff;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.btn:not(:disabled):hover {
+  background: var(--c4-board-shade);
+}
+
+.counter {
+  min-width: 9.5rem;
+  text-align: center;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.85rem;
+}
+
+.note {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--c4-yellow);
+  background: var(--ifm-color-emphasis-100);
+  border-radius: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.moves {
+  margin: 0.75rem 0 0;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.8rem;
+  line-height: 1.9;
+}
+
+.movesLabel {
+  font-family: var(--ifm-font-family-base);
+  font-weight: 600;
+}
+
+.played,
+.unplayed {
+  margin: 0 0.1rem;
+  padding: 0 0.3rem;
+  border: none;
+  border-radius: 0.3rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.played {
+  background: var(--c4-board);
+  color: #fff;
+}
+
+.unplayed {
+  background: var(--ifm-color-emphasis-200);
+  color: var(--ifm-font-color-base);
+}

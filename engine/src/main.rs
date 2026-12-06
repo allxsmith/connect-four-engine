@@ -28,7 +28,7 @@ USAGE:
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
-                [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out book/opening.c4b]
+                [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out engine/book/opening.c4b]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
@@ -755,7 +755,7 @@ fn cmd_perft(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-const DEFAULT_BOOK: &str = "book/opening.c4b";
+const DEFAULT_BOOK: &str = "engine/book/opening.c4b";
 
 fn book_from_args(args: &Args) -> Result<Book, String> {
     match args.get("book") {

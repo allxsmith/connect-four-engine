@@ -1,17 +1,17 @@
 #!/bin/sh
-# Rebuild (or extend) the opening book, book/opening.c4b.
+# Rebuild (or extend) the opening book, engine/book/opening.c4b.
 #
 # Every step adds to the file and skips positions it already has at the
 # requested depth, so steps can be rerun, deepened or interrupted and resumed.
 # Searches are fixed-depth with a cleared hash table per position, so the
 # result does not depend on the number of threads.
 #
-#   cargo build --release && sh book/build.sh
+#   cargo build --release && sh engine/book/build.sh   (from the repo root)
 #
 # On 4 cores the whole run takes about two and a half hours.
 set -e
 C4=${C4:-./target/release/c4}
-OUT=${OUT:-book/opening.c4b}
+OUT=${OUT:-engine/book/opening.c4b}
 T=${THREADS:-4}
 build() { "$C4" book build --threads "$T" --hash 256 --out "$OUT" "$@"; }
 

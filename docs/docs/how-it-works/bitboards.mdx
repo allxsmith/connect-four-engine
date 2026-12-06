@@ -1,0 +1,54 @@
+---
+title: Bitboards
+description: How the engine stores a board in a single integer per player, for every size from 4x4 to 10x10.
+---
+
+The board (`engine/src/board.rs`) uses column-major bitboards with a sentinel
+bit per column: the classic Tromp and Pons layout, generalised to any size
+from 4x4 to 10x10.
+
+Each column takes `rows + 1` bits: one per cell from the bottom up, plus a
+spare bit on top that is always empty. The bit for row `r` of column `c` is
+`c x (rows + 1) + r`. The board keeps one integer per colour and a mask of
+every disc. On 10x10 that is
+`10 x (10 + 1) = 110` bits, so every bitboard is a native `u128`.
+
+<Board
+  size="6x7"
+  moves="4,4,3,5,5"
+  toMove="auto"
+  caption="On 6x7 each column is 7 bits: 6 cells and the sentinel."
+/>
+
+## Why the sentinel bit
+
+The empty bit on top of every column means a shift never carries a disc from
+the top of one column into the bottom of the next. With it, the common
+questions are a handful of shifts and ANDs:
+
+- **Is there four in a row?** Shift the discs by 1 (vertical), `rows + 1`
+  (horizontal), `rows` and `rows + 2` (the diagonals), AND twice, and test for
+  any bit left.
+- **Where can a disc go?** Adding the bottom bit of every column to the mask
+  of all discs carries each column up to its first empty cell, in one add.
+- **Which cells would complete four?** The same shifts, run on the empty
+  cells, give the threat cells the evaluation counts.
+
+## Hashing
+
+Positions are hashed with Zobrist keys (`engine/src/zobrist.rs`) for the
+transposition table and the opening book. A position and its mirror image
+share a book entry: the book stores the smaller of the two hashes.
+
+## Checking it
+
+The move generator is checked by **perft**, which counts every position
+reachable in a number of moves and compares with known counts:
+
+```sh
+./target/release/c4 perft --size 6x7 --depth 8
+```
+
+On 6x7 the counts are 7, 49, 343 and so on up to 823,536 and 5,673,234. The
+tests also play thousands of random games on every BGA size against a plain
+array board, checking legal moves, wins and threat cells.
