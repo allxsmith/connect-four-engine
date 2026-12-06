@@ -218,7 +218,8 @@ pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
         return Err(format!("{path}: truncated"));
     }
     let mut out = Vec::with_capacity(n);
-    for chunk in raw[18..].chunks_exact(REC) {
+    let (chunks, _) = raw[18..].as_chunks::<REC>();
+    for chunk in chunks {
         let s = Sample {
             red: u128::from_le_bytes(chunk[..16].try_into().unwrap()),
             yellow: u128::from_le_bytes(chunk[16..32].try_into().unwrap()),
