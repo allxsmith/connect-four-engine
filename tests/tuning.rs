@@ -1,7 +1,7 @@
 //! Tests for the feature evaluation, the tuned weights and the tuner.
 
 use c4engine::board::{Board, Color, Geometry};
-use c4engine::eval::{red_good_parity, EvalWeights, Evaluator, FEATURE_NAMES, NF};
+use c4engine::eval::{red_good_parity, EvalWeights, Evaluator, FEATURE_NAMES, NF, NW};
 use c4engine::search::{Engine, Limits};
 use c4engine::selfplay::{random_opening, MatchResult, Rng};
 use c4engine::tune::{self, Dataset, FitConfig, GenConfig, Sample};
@@ -12,8 +12,6 @@ fn stage1_eval_red(b: &Board) -> i32 {
     let geo = b.geometry();
     let (window, threat, good_parity, stacked, undercut, centre) =
         ([0, 1, 4, 0], 20, 45, 150, 4, 2);
-    let red = b.stones(Color::Red);
-    let yel = b.stones(Color::Yellow);
     let mut s = 0;
     let dirs: [(i32, i32); 4] = [(0, 1), (1, 0), (1, 1), (-1, 1)];
     for r in 0..geo.rows as i32 {
@@ -114,8 +112,14 @@ fn evaluation_is_the_dot_product_of_features_and_is_colour_symmetric() {
         let ev = Evaluator::new(geo, w);
         for b in random_positions(geo, 500, 5) {
             let f = ev.features(&b);
-            let dot: i32 = (0..NF).map(|i| f[i] * w.0[i]).sum();
-            assert_eq!(dot, ev.evaluate_red(&b));
+            let open: i32 = (0..NF).map(|i| f[i] * w.0[i]).sum();
+            let end: i32 = (0..NF).map(|i| f[i] * w.0[NF + i]).sum();
+            let (c, n) = (geo.cells() as i32, b.plies() as i32);
+            assert_eq!((open * (c - n) + end * n) / c, ev.evaluate_red(&b));
+            // The tuner's view of the same evaluation, before rounding.
+            let x = ev.tuning_features(&b);
+            let dot: f64 = (0..NW).map(|i| x[i] * w.0[i] as f64).sum();
+            assert!((dot - ev.evaluate_red(&b) as f64).abs() < 1.0 + 1e-9);
             // Mirror image: every feature is left-right symmetric.
             assert_eq!(ev.features(&b.mirrored()), f, "{geo}\n{b}");
         }
@@ -134,9 +138,10 @@ fn tuned_weights_exist_for_every_bga_size_and_differ_from_handmade() {
 #[test]
 fn weight_specs_round_trip() {
     let geo = Geometry::new(9, 9).unwrap();
-    let w = EvalWeights::from_spec("handmade,centre=7,zugzwang=-3", geo).unwrap();
-    assert_eq!(w.get("centre"), Some(7));
-    assert_eq!(w.get("zugzwang"), Some(-3));
+    let w = EvalWeights::from_spec("handmade,centre=7,zugzwang=-3/40", geo).unwrap();
+    assert_eq!(w.get("centre"), Some((7, 7)));
+    assert_eq!(w.get("zugzwang"), Some((-3, 40)));
+    assert!(!w.is_flat() && EvalWeights::handmade().is_flat());
     assert_eq!(EvalWeights::from_spec(&w.to_spec(), geo).unwrap(), w);
     assert_eq!(
         EvalWeights::from_spec("tuned", geo).unwrap(),
@@ -175,12 +180,13 @@ fn generated_data_is_quiet_reproducible_and_survives_a_round_trip() {
     let mut b = tune::generate(&cfg, |_, _| {});
     assert!(a.len() > 100);
     // Same games whatever the thread count (order may differ).
-    let key = |s: &Sample| (s.f, s.result);
+    let key = |s: &Sample| (s.red, s.yellow, s.result);
     let mut a2 = a.clone();
     a2.sort_by_key(key);
     b.sort_by_key(key);
     assert_eq!(a2, b);
     assert!(a.iter().all(|s| s.result <= 2));
+    assert!(a.iter().all(|s| tune::is_quiet(&s.board(geo))));
     let path = std::env::temp_dir().join("c4-tune-test.bin");
     let path = path.to_str().unwrap();
     tune::save(path, geo, &a).unwrap();
@@ -190,36 +196,58 @@ fn generated_data_is_quiet_reproducible_and_survives_a_round_trip() {
 }
 
 #[test]
+fn positions_rebuild_from_their_discs() {
+    for geo in Geometry::bga_sizes() {
+        for b in random_positions(geo, 300, 9) {
+            let r = Board::from_stones(geo, b.stones(Color::Red), b.stones(Color::Yellow)).unwrap();
+            assert!(r == b, "{geo}\n{b}");
+        }
+        // A floating disc and a colour count that cannot happen.
+        assert!(Board::from_stones(geo, geo.bit(1, 0), 0).is_err());
+        assert!(Board::from_stones(geo, 0, geo.bit(0, 0)).is_err());
+    }
+}
+
+#[test]
 fn fitting_recovers_known_weights() {
     // Results drawn from a known logistic model; the fit should find it.
     let mut rng = Rng::new(3);
-    let mut truth = [0f64; NF];
+    let mut truth = [0f64; NW];
     truth[1] = 6.0;
     truth[4] = 40.0;
     truth[9] = 3.0;
+    truth[NF + 4] = 80.0;
     let k = 0.01;
-    let mut samples = vec![];
+    let (mut x, mut y) = (vec![], vec![]);
     for _ in 0..40_000 {
-        let mut f = [0i16; NF];
-        for v in f.iter_mut() {
-            *v = rng.below(11) as i16 - 5;
+        let late = rng.below(101) as f64 / 100.0;
+        let mut f = [0f64; NW];
+        for i in 0..NF {
+            let v = rng.below(11) as f64 - 5.0;
+            f[i] = v * (1.0 - late);
+            f[NF + i] = v * late;
         }
-        let s: f64 = (0..NF).map(|i| truth[i] * f[i] as f64).sum();
+        let s: f64 = (0..NW).map(|i| truth[i] * f[i]).sum();
         let p = 1.0 / (1.0 + (-k * s).exp());
         let u = (rng.next_u64() % 1_000_000) as f64 / 1e6;
-        samples.push(Sample {
-            f,
-            result: if u < p { 2 } else { 0 },
-        });
+        x.push(f);
+        y.push(if u < p { 1.0 } else { 0.0 });
     }
-    let (train, valid) = Dataset::split(&samples, 10);
-    let mut start = EvalWeights([0; NF]);
-    start.0[4] = 40;
+    let valid = Dataset {
+        x: x.split_off(36_000),
+        y: y.split_off(36_000),
+    };
+    let train = Dataset { x, y };
+    let start = EvalWeights::flat({
+        let mut s = [0; NF];
+        s[4] = 40;
+        s
+    });
     let cfg = FitConfig {
         epochs: 1500,
         lr: 1.0,
-        frozen: vec![],
         threads: 2,
+        ..Default::default()
     };
     let (_, rep) = tune::fit(&train, &valid, start, &cfg, |_, _, _| {});
     assert!(rep.end_valid < rep.start_valid);
@@ -227,9 +255,17 @@ fn fitting_recovers_known_weights() {
     let w = rep.raw;
     let ratio = w[4] / w[1];
     assert!((ratio - 40.0 / 6.0).abs() < 1.0, "{w:?}");
-    let ratio = w[4] / w[9];
-    assert!((ratio - 40.0 / 3.0).abs() < 2.0, "{w:?}");
+    let ratio = w[NF + 4] / w[4];
+    assert!((ratio - 2.0).abs() < 0.2, "{w:?}");
     assert!(w[0].abs() < 0.05 * w[4], "{w:?}");
+    // A flat fit keeps the opening and endgame weights equal.
+    let cfg = FitConfig {
+        tied: true,
+        epochs: 300,
+        ..cfg
+    };
+    let (fw, rep) = tune::fit(&train, &valid, start, &cfg, |_, _, _| {});
+    assert!(fw.is_flat(), "{:?}", rep.raw);
 }
 
 #[test]

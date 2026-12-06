@@ -22,11 +22,22 @@
 //! * **Tempo**: a constant for the side to move.
 //! * **Zugzwang**: one side has a free threat on its good parity and the
 //!   other side has none.
+//! * **Near** threats: one empty cell between the playable cell and the
+//!   threat, so the column is one move from freezing.
+//! * **Good empties** (`w2_good`): empty cells on the owner's good rows in
+//!   windows holding two of its discs, the raw material for good threats.
+//!
+//! Every feature has two weights, one for the opening and one for the
+//! endgame, blended by how full the board is (a "tapered" evaluation): with
+//! `n` discs on a board of `c` cells the score is
+//! `(open . f * (c - n) + end . f * n) / c`.
 
 use crate::board::{Board, Color, Geometry};
 
-/// Number of features (and weights).
-pub const NF: usize = 14;
+/// Number of features.
+pub const NF: usize = 16;
+/// Number of weights: an opening and an endgame weight per feature.
+pub const NW: usize = 2 * NF;
 
 /// Feature names, also the keys of [`EvalWeights::from_spec`].
 pub const FEATURE_NAMES: [&str; NF] = [
@@ -44,6 +55,8 @@ pub const FEATURE_NAMES: [&str; NF] = [
     "shadowed",
     "tempo",
     "zugzwang",
+    "near",
+    "w2_good",
 ];
 
 pub const F_W1: usize = 0;
@@ -60,11 +73,14 @@ pub const F_FROZEN: usize = 10;
 pub const F_SHADOWED: usize = 11;
 pub const F_TEMPO: usize = 12;
 pub const F_ZUGZWANG: usize = 13;
+pub const F_NEAR: usize = 14;
+pub const F_W2_GOOD: usize = 15;
 
-/// One weight per feature. The evaluation is the dot product of the weights
-/// with the feature counts, scored for Red and flipped for Yellow.
+/// Two weights per feature: `0[i]` for the opening and `0[NF + i]` for the
+/// endgame. The evaluation blends the two dot products with the feature
+/// counts by how full the board is, scored for Red and flipped for Yellow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EvalWeights(pub [i32; NF]);
+pub struct EvalWeights(pub [i32; NW]);
 
 impl Default for EvalWeights {
     /// The hand-made weights of the first engine. The engine itself plays
@@ -75,18 +91,35 @@ impl Default for EvalWeights {
 }
 
 impl EvalWeights {
+    /// The same weights in the opening and the endgame.
+    pub const fn flat(w: [i32; NF]) -> Self {
+        EvalWeights::split(w, w)
+    }
+
+    /// Separate opening and endgame weights.
+    pub const fn split(open: [i32; NF], end: [i32; NF]) -> Self {
+        let mut o = [0; NW];
+        let mut i = 0;
+        while i < NF {
+            o[i] = open[i];
+            o[NF + i] = end[i];
+            i += 1;
+        }
+        EvalWeights(o)
+    }
+
     /// The hand-made weights of the stage 1 engine. They give exactly the
     /// stage 1 evaluation (a threat with an opponent threat below it used to
     /// be divided by 4; that is now its own feature).
     pub const fn handmade() -> Self {
-        //          w1 w2 w3 bad good u_bad u_good stk stk_u ctr frz shd tmp zug
-        EvalWeights([1, 4, 0, 20, 65, 5, 16, 150, 37, 2, 0, 0, 0, 0])
+        //                 w1 w2 w3 bad good u_bad u_good stk stk_u ctr frz shd tmp zug near w2g
+        EvalWeights::flat([1, 4, 0, 20, 65, 5, 16, 150, 37, 2, 0, 0, 0, 0, 0, 0])
     }
 
     /// A plain baseline with no threat or parity knowledge, used to measure
     /// what the threat terms are worth in engine-vs-engine matches.
     pub const fn plain() -> Self {
-        EvalWeights([1, 4, 16, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0])
+        EvalWeights::flat([1, 4, 16, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0])
     }
 
     /// The self-play tuned weights for a board size (see `TUNING.md`). A size
@@ -95,16 +128,23 @@ impl EvalWeights {
         crate::tuned::weights_for(geo)
     }
 
-    pub fn get(&self, name: &str) -> Option<i32> {
+    /// The opening and endgame weights of a feature.
+    pub fn get(&self, name: &str) -> Option<(i32, i32)> {
         FEATURE_NAMES
             .iter()
             .position(|&n| n == name)
-            .map(|i| self.0[i])
+            .map(|i| (self.0[i], self.0[NF + i]))
+    }
+
+    /// True when every feature has the same opening and endgame weight.
+    pub fn is_flat(&self) -> bool {
+        (0..NF).all(|i| self.0[i] == self.0[NF + i])
     }
 
     /// Parse a preset (`tuned`, `default` (the same as tuned), `handmade`,
     /// `plain`), optionally followed by overrides, for example
-    /// "handmade,centre=4,threat_good=60" or "w2=6,stacked=200".
+    /// "handmade,centre=4,threat_good=60" or "w2=6,stacked=200/300". A single
+    /// number sets both weights of a feature, `open/end` sets them apart.
     /// `geo` picks the tuned weights.
     pub fn from_spec(spec: &str, geo: Geometry) -> Result<EvalWeights, String> {
         let mut w = EvalWeights::tuned(geo);
@@ -117,10 +157,15 @@ impl EvalWeights {
                     let (k, v) = kv
                         .split_once('=')
                         .ok_or_else(|| format!("bad weight '{kv}'"))?;
-                    let v: i32 = v
-                        .trim()
-                        .parse()
-                        .map_err(|_| format!("bad number in '{kv}'"))?;
+                    let num = |x: &str| {
+                        x.trim()
+                            .parse::<i32>()
+                            .map_err(|_| format!("bad number in '{kv}'"))
+                    };
+                    let (open, end) = match v.split_once('/') {
+                        Some((a, b)) => (num(a)?, num(b)?),
+                        None => (num(v)?, num(v)?),
+                    };
                     let k = match k.trim() {
                         "center" => "centre",
                         k => k,
@@ -128,7 +173,8 @@ impl EvalWeights {
                     let i = FEATURE_NAMES.iter().position(|&n| n == k).ok_or_else(|| {
                         format!("unknown weight '{k}' (known: {})", FEATURE_NAMES.join(", "))
                     })?;
-                    w.0[i] = v;
+                    w.0[i] = open;
+                    w.0[NF + i] = end;
                 }
             }
         }
@@ -139,8 +185,15 @@ impl EvalWeights {
     pub fn to_spec(&self) -> String {
         FEATURE_NAMES
             .iter()
-            .zip(self.0.iter())
-            .map(|(n, v)| format!("{n}={v}"))
+            .enumerate()
+            .map(|(i, n)| {
+                let (a, b) = (self.0[i], self.0[NF + i]);
+                if a == b {
+                    format!("{n}={a}")
+                } else {
+                    format!("{n}={a}/{b}")
+                }
+            })
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -239,10 +292,33 @@ impl Evaluator {
     #[inline]
     pub fn evaluate_red(&self, b: &Board) -> i32 {
         let f = self.features(b);
-        f.iter()
-            .zip(self.weights.0.iter())
-            .map(|(f, w)| f * w)
-            .sum()
+        let w = &self.weights.0;
+        let (mut open, mut end) = (0i32, 0i32);
+        for i in 0..NF {
+            open += f[i] * w[i];
+            end += f[i] * w[NF + i];
+        }
+        if open == end {
+            return open;
+        }
+        let c = self.geo.cells() as i64;
+        let n = b.plies() as i64;
+        ((open as i64 * (c - n) + end as i64 * n) / c) as i32
+    }
+
+    /// The features scaled for the opening and endgame weights: the
+    /// evaluation is the dot product of these with all [`NW`] weights (before
+    /// rounding). This is what [`crate::tune`] fits.
+    pub fn tuning_features(&self, b: &Board) -> [f64; NW] {
+        let f = self.features(b);
+        let c = self.geo.cells() as f64;
+        let late = b.plies() as f64 / c;
+        let mut x = [0.0; NW];
+        for i in 0..NF {
+            x[i] = f[i] as f64 * (1.0 - late);
+            x[NF + i] = f[i] as f64 * late;
+        }
+        x
     }
 
     /// Feature counts, Red's minus Yellow's (tempo: +1 when Red is to move).
@@ -252,15 +328,23 @@ impl Evaluator {
         let yel = b.stones(Color::Yellow);
 
         let mut n = [[0i32; 4]; 2];
+        let mut w2_good = [0i32; 2];
         for &win in &self.windows {
             let r = (red & win).count_ones() as usize;
             let y = (yel & win).count_ones() as usize;
             if y == 0 {
                 n[0][r.min(3)] += 1;
+                if r == 2 {
+                    w2_good[0] += (win & !red & self.good[0]).count_ones() as i32;
+                }
             } else if r == 0 {
                 n[1][y.min(3)] += 1;
+                if y == 2 {
+                    w2_good[1] += (win & !yel & self.good[1]).count_ones() as i32;
+                }
             }
         }
+        f[F_W2_GOOD] = w2_good[0] - w2_good[1];
         f[F_W1] = n[0][1] - n[1][1];
         f[F_W2] = n[0][2] - n[1][2];
         f[F_W3] = n[0][3] - n[1][3];
@@ -278,6 +362,7 @@ impl Evaluator {
         f[F_STACKED_UNDER] = fr[5] - fy[5];
         f[F_FROZEN] = fr[6] - fy[6];
         f[F_SHADOWED] = fr[7] - fy[7];
+        f[F_NEAR] = fr[8] - fy[8];
         f[F_ZUGZWANG] = (fr[1] > 0) as i32 - (fy[1] > 0) as i32;
 
         let mut centre = 0;
@@ -297,10 +382,10 @@ impl Evaluator {
 
     /// Threat counts for one side, in this order: free threats on a bad row,
     /// free on a good row, under an opponent threat on a bad row, the same on
-    /// a good row, stacked (free), stacked (under), frozen, shadowed.
+    /// a good row, stacked (free), stacked (under), frozen, shadowed, near.
     #[inline]
-    fn threat_features(&self, own: u128, opp: u128, playable: u128, side: usize) -> [i32; 8] {
-        let mut out = [0i32; 8];
+    fn threat_features(&self, own: u128, opp: u128, playable: u128, side: usize) -> [i32; 9] {
+        let mut out = [0i32; 9];
         let mut bits = own;
         while bits != 0 {
             let i = bits.trailing_zeros() as usize;
@@ -320,6 +405,9 @@ impl Evaluator {
             }
             if own & below & !just_below != 0 {
                 out[7] += 1;
+            }
+            if (cell >> 2) & below & playable != 0 {
+                out[8] += 1;
             }
         }
         out

@@ -22,6 +22,7 @@ pub mod opening;
 pub mod search;
 pub mod selfplay;
 pub mod solver;
+pub mod spsa;
 pub mod tt;
 pub mod tune;
 pub mod tuned;

@@ -219,6 +219,42 @@ impl Board {
         Ok(b)
     }
 
+    /// Build a position from the two colours' discs, checking that it could
+    /// arise in play (discs stacked from the bottom, Red never behind and at
+    /// most one disc ahead).
+    pub fn from_stones(geo: Geometry, red: u128, yellow: u128) -> Result<Board, String> {
+        let mut b = Board::new(geo);
+        let mask = red | yellow;
+        if red & yellow != 0 {
+            return Err("a cell holds both colours".into());
+        }
+        if mask & !geo.full_mask() != 0 {
+            return Err("discs off the board".into());
+        }
+        for c in 0..geo.cols {
+            let col = mask & geo.column_mask(c);
+            let low = geo.bit(0, c);
+            if (col + low) & col != 0 {
+                return Err(format!("column {} has a gap", c + 1));
+            }
+        }
+        let (r, y) = (red.count_ones(), yellow.count_ones());
+        if r != y && r != y + 1 {
+            return Err(format!("{r} red and {y} yellow discs"));
+        }
+        for (side, bits) in [(0, red), (1, yellow)] {
+            let mut x = bits;
+            while x != 0 {
+                b.hash ^= zobrist::key(side, x.trailing_zeros() as usize);
+                x &= x - 1;
+            }
+        }
+        b.stones = [red, yellow];
+        b.mask = mask;
+        b.plies = r + y;
+        Ok(b)
+    }
+
     #[inline]
     pub fn geometry(&self) -> Geometry {
         self.geo

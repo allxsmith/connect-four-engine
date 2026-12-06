@@ -33,7 +33,9 @@ USAGE:
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
                 [--explore 0.02] [--weights tuned] [--threads 1] [--seed 1]
   c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1]
-                [--epochs 3000] [--lr 0.5] [--freeze name,...] [--threads 4]
+                [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
+  c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
+                [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
@@ -525,7 +527,8 @@ fn cmd_tune(sub: &str, args: &Args) -> Result<(), String> {
     match sub {
         "gen" => cmd_tune_gen(args),
         "fit" => cmd_tune_fit(args),
-        other => Err(format!("unknown tune command '{other}' (gen or fit)")),
+        "spsa" => cmd_tune_spsa(args),
+        other => Err(format!("unknown tune command '{other}' (gen, fit or spsa)")),
     }
 }
 
@@ -592,6 +595,7 @@ fn cmd_tune_fit(args: &Args) -> Result<(), String> {
         epochs: args.num("epochs", 3000)?,
         lr: args.num("lr", 0.5)?,
         threads: args.num("threads", 4)?,
+        tied: args.flag("flat"),
         ..Default::default()
     };
     if let Some(fz) = args.get("freeze") {
@@ -603,7 +607,8 @@ fn cmd_tune_fit(args: &Args) -> Result<(), String> {
             cfg.frozen.push(i);
         }
     }
-    let (train, valid) = tune::Dataset::split(&samples, args.num("valid-every", 10)?);
+    let eval = c4engine::eval::Evaluator::new(geo, start);
+    let (train, valid) = tune::Dataset::split(&samples, args.num("valid-every", 10)?, &eval);
     eprintln!(
         "{geo}: {} training and {} validation positions",
         train.len(),
@@ -627,6 +632,64 @@ fn cmd_tune_fit(args: &Args) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    println!("rust:   EvalWeights({:?})", w.0);
+    Ok(())
+}
+
+fn cmd_tune_spsa(args: &Args) -> Result<(), String> {
+    use c4engine::eval::NF;
+    use c4engine::spsa::{spsa, SpsaConfig};
+    let geo = args.size("9x9")?;
+    let start = weights_named(args.get("start").unwrap_or("tuned"), geo)?;
+    let mut cfg = SpsaConfig::new(geo);
+    cfg.rule = args.rule("swap")?;
+    if args.get("time").is_some() || args.get("depth").is_some() || args.get("nodes").is_some() {
+        cfg.limits = args.limits(0.0)?;
+    }
+    cfg.iterations = args.num("iterations", 1000)?;
+    cfg.pairs = args.num("pairs", 2)?;
+    cfg.random_plies = args.num("random", 4)?;
+    cfg.threads = args.num("threads", 1)?;
+    cfg.seed = args.num("seed", 1)?;
+    cfg.c_frac = args.num("c-frac", 0.1)?;
+    cfg.c_min = args.num("c-min", 3.0)?;
+    cfg.lr = args.num("lr", 1.0)?;
+    if let Some(only) = args.get("only") {
+        for name in only.split(',').filter(|f| !f.is_empty()) {
+            let (name, half) = match name.split_once('.') {
+                Some((n, h)) => (n, Some(h)),
+                None => (name, None),
+            };
+            let i = FEATURE_NAMES
+                .iter()
+                .position(|&n| n == name)
+                .ok_or_else(|| format!("unknown feature '{name}'"))?;
+            match half {
+                Some("open") => cfg.params.push(i),
+                Some("end") => cfg.params.push(NF + i),
+                None => cfg.params.extend([i, NF + i]),
+                Some(h) => return Err(format!("'{h}' is not open or end")),
+            }
+        }
+    }
+    let t = Instant::now();
+    let every = (cfg.iterations / 20).max(1);
+    let (w, rep) = spsa(start, &cfg, |k, theta| {
+        if k % every == 0 {
+            let w = EvalWeights(theta.map(|x| x.round() as i32));
+            eprintln!(
+                "iteration {k:>6} ({:.0}s): {}",
+                t.elapsed().as_secs_f64(),
+                w.to_spec()
+            );
+        }
+    });
+    println!(
+        "{} games, + side won {} more than the - side",
+        rep.games, rep.plus_minus
+    );
+    println!("start:  {}", start.to_spec());
+    println!("tuned:  {}", w.to_spec());
     println!("rust:   EvalWeights({:?})", w.0);
     Ok(())
 }

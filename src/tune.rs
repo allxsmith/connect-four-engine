@@ -12,17 +12,20 @@
 //! and new games are generated with them for another round.
 
 use crate::board::{Board, Color, Geometry};
-use crate::eval::{EvalWeights, Evaluator, NF};
+use crate::eval::{EvalWeights, Evaluator, NF, NW};
 use crate::search::{Engine, Limits};
 use crate::selfplay::{random_opening, Rng};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-/// One training position: feature counts (Red minus Yellow) and the game result.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One training position (both colours' discs) and the game's result.
+/// Positions rather than feature counts are stored, so the same games can be
+/// refitted after the features change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
-    pub f: [i16; NF],
+    pub red: u128,
+    pub yellow: u128,
     /// Result for Red: 0 loss, 1 draw, 2 win.
     pub result: u8,
 }
@@ -30,6 +33,10 @@ pub struct Sample {
 impl Sample {
     pub fn target(&self) -> f64 {
         self.result as f64 / 2.0
+    }
+
+    pub fn board(&self, geo: Geometry) -> Board {
+        Board::from_stones(geo, self.red, self.yellow).expect("stored position is legal")
     }
 }
 
@@ -92,22 +99,16 @@ fn random_safe_move(b: &Board, rng: &mut Rng) -> Option<usize> {
 }
 
 /// Play one self-play game and return its quiet positions with the result.
-pub fn play_training_game(
-    engine: &mut Engine,
-    eval: &Evaluator,
-    cfg: &GenConfig,
-    rng: &mut Rng,
-) -> Vec<Sample> {
+pub fn play_training_game(engine: &mut Engine, cfg: &GenConfig, rng: &mut Rng) -> Vec<Sample> {
     let span = cfg.random_max.saturating_sub(cfg.random_min) + 1;
     let n = cfg.random_min + rng.below(span as usize) as u32;
     let opening = random_opening(cfg.geo, n, rng);
     let mut b = Board::from_moves(cfg.geo, &opening).expect("legal opening");
     engine.clear();
-    let mut feats: Vec<[i16; NF]> = vec![];
+    let mut seen: Vec<(u128, u128)> = vec![];
     while !b.is_over() {
         if is_quiet(&b) {
-            let f = eval.features(&b);
-            feats.push(f.map(|x| x.clamp(i16::MIN as i32, i16::MAX as i32) as i16));
+            seen.push((b.stones(Color::Red), b.stones(Color::Yellow)));
         }
         let explore = cfg.explore > 0.0
             && is_quiet(&b)
@@ -131,7 +132,13 @@ pub fn play_training_game(
         Some(Color::Yellow) => 0,
         None => 1,
     };
-    feats.into_iter().map(|f| Sample { f, result }).collect()
+    seen.into_iter()
+        .map(|(red, yellow)| Sample {
+            red,
+            yellow,
+            result,
+        })
+        .collect()
 }
 
 /// Generate training positions on `cfg.threads` threads. `progress` is called
@@ -148,7 +155,6 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
             let progress = &progress;
             s.spawn(move || {
                 let mut engine = Engine::new(cfg.geo, cfg.weights, cfg.hash_mb);
-                let eval = Evaluator::new(cfg.geo, cfg.weights);
                 loop {
                     let g = next.fetch_add(1, Ordering::Relaxed);
                     if g >= cfg.games {
@@ -156,7 +162,7 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
                     }
                     // One generator per game, so the data does not depend on threads.
                     let mut rng = Rng::new(cfg.seed.wrapping_mul(1_000_003).wrapping_add(g as u64));
-                    let samples = play_training_game(&mut engine, &eval, cfg, &mut rng);
+                    let samples = play_training_game(&mut engine, cfg, &mut rng);
                     let total = {
                         let mut o = out.lock().unwrap();
                         o.extend(samples);
@@ -172,34 +178,33 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
     out.into_inner().unwrap()
 }
 
-const DATA_MAGIC: &[u8; 8] = b"C4TUNE01";
+const DATA_MAGIC: &[u8; 8] = b"C4TUNE02";
+const REC: usize = 33;
 
-/// Save samples: magic, rows u8, cols u8, features u8, count u64, then per
-/// sample `NF` little-endian i16 and a result byte.
+/// Save samples: magic, rows u8, cols u8, count u64, then per sample Red's
+/// and Yellow's discs (little-endian u128 each) and a result byte.
 pub fn save(path: &str, geo: Geometry, samples: &[Sample]) -> Result<(), String> {
-    let mut buf = Vec::with_capacity(19 + samples.len() * (2 * NF + 1));
+    let mut buf = Vec::with_capacity(18 + samples.len() * REC);
     buf.extend_from_slice(DATA_MAGIC);
     buf.push(geo.rows as u8);
     buf.push(geo.cols as u8);
-    buf.push(NF as u8);
     buf.extend_from_slice(&(samples.len() as u64).to_le_bytes());
     for s in samples {
-        for v in s.f {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
+        buf.extend_from_slice(&s.red.to_le_bytes());
+        buf.extend_from_slice(&s.yellow.to_le_bytes());
         buf.push(s.result);
     }
     let mut f = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(&buf).map_err(|e| format!("{path}: {e}"))
 }
 
-/// Load samples saved by [`save`], checking the board size.
+/// Load samples saved by [`save`], checking the board size and every position.
 pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
     let mut raw = vec![];
     std::fs::File::open(path)
         .and_then(|mut f| f.read_to_end(&mut raw))
         .map_err(|e| format!("{path}: {e}"))?;
-    if raw.len() < 19 || &raw[..8] != DATA_MAGIC {
+    if raw.len() < 18 || &raw[..8] != DATA_MAGIC {
         return Err(format!("{path}: not a tuning data file"));
     }
     if raw[8] as usize != geo.rows || raw[9] as usize != geo.cols {
@@ -208,24 +213,22 @@ pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
             raw[8], raw[9]
         ));
     }
-    if raw[10] as usize != NF {
-        return Err(format!("{path}: has {} features, expected {NF}", raw[10]));
-    }
-    let n = u64::from_le_bytes(raw[11..19].try_into().unwrap()) as usize;
-    let rec = 2 * NF + 1;
-    if raw.len() != 19 + n * rec {
+    let n = u64::from_le_bytes(raw[10..18].try_into().unwrap()) as usize;
+    if raw.len() != 18 + n * REC {
         return Err(format!("{path}: truncated"));
     }
     let mut out = Vec::with_capacity(n);
-    for chunk in raw[19..].chunks_exact(rec) {
-        let mut f = [0i16; NF];
-        for (i, v) in f.iter_mut().enumerate() {
-            *v = i16::from_le_bytes([chunk[2 * i], chunk[2 * i + 1]]);
+    for chunk in raw[18..].chunks_exact(REC) {
+        let s = Sample {
+            red: u128::from_le_bytes(chunk[..16].try_into().unwrap()),
+            yellow: u128::from_le_bytes(chunk[16..32].try_into().unwrap()),
+            result: chunk[32],
+        };
+        if s.result > 2 {
+            return Err(format!("{path}: bad result byte"));
         }
-        out.push(Sample {
-            f,
-            result: chunk[2 * NF],
-        });
+        Board::from_stones(geo, s.red, s.yellow).map_err(|e| format!("{path}: {e}"))?;
+        out.push(s);
     }
     Ok(out)
 }
@@ -237,14 +240,19 @@ fn sigmoid(x: f64) -> f64 {
 
 /// Features as floats, laid out for fast passes.
 pub struct Dataset {
-    pub x: Vec<[f64; NF]>,
+    pub x: Vec<[f64; NW]>,
     pub y: Vec<f64>,
 }
 
 impl Dataset {
-    pub fn new(samples: &[Sample]) -> Dataset {
+    /// Tuning features of every sample, as `eval` counts them.
+    pub fn new(samples: &[Sample], eval: &Evaluator) -> Dataset {
+        let geo = eval.geometry();
         Dataset {
-            x: samples.iter().map(|s| s.f.map(|v| v as f64)).collect(),
+            x: samples
+                .iter()
+                .map(|s| eval.tuning_features(&s.board(geo)))
+                .collect(),
             y: samples.iter().map(|s| s.target()).collect(),
         }
     }
@@ -258,7 +266,7 @@ impl Dataset {
     }
 
     /// Split off every `every`-th sample as a validation set.
-    pub fn split(samples: &[Sample], every: usize) -> (Dataset, Dataset) {
+    pub fn split(samples: &[Sample], every: usize, eval: &Evaluator) -> (Dataset, Dataset) {
         let (mut a, mut b) = (vec![], vec![]);
         for (i, s) in samples.iter().enumerate() {
             if every > 0 && i % every == every - 1 {
@@ -267,11 +275,11 @@ impl Dataset {
                 a.push(*s);
             }
         }
-        (Dataset::new(&a), Dataset::new(&b))
+        (Dataset::new(&a, eval), Dataset::new(&b, eval))
     }
 
     /// Mean squared error of `sigmoid(k * w.x)` against the results.
-    pub fn mse(&self, w: &[f64; NF], k: f64) -> f64 {
+    pub fn mse(&self, w: &[f64; NW], k: f64) -> f64 {
         if self.is_empty() {
             return 0.0;
         }
@@ -285,10 +293,10 @@ impl Dataset {
     }
 
     /// Error and its gradient with respect to the weights, on `threads` threads.
-    fn mse_grad(&self, w: &[f64; NF], k: f64, threads: usize) -> (f64, [f64; NF]) {
+    fn mse_grad(&self, w: &[f64; NW], k: f64, threads: usize) -> (f64, [f64; NW]) {
         let n = self.len();
         let chunk = n.div_ceil(threads.max(1)).max(1);
-        let parts: Vec<(f64, [f64; NF])> = std::thread::scope(|s| {
+        let parts: Vec<(f64, [f64; NW])> = std::thread::scope(|s| {
             let handles: Vec<_> = self
                 .x
                 .chunks(chunk)
@@ -296,14 +304,14 @@ impl Dataset {
                 .map(|(xs, ys)| {
                     s.spawn(move || {
                         let mut e = 0.0;
-                        let mut g = [0.0; NF];
+                        let mut g = [0.0; NW];
                         for (x, &y) in xs.iter().zip(ys) {
                             let s: f64 = x.iter().zip(w).map(|(a, b)| a * b).sum();
                             let p = sigmoid(k * s);
                             let d = p - y;
                             e += d * d;
                             let c = 2.0 * d * p * (1.0 - p) * k;
-                            for i in 0..NF {
+                            for i in 0..NW {
                                 g[i] += c * x[i];
                             }
                         }
@@ -314,10 +322,10 @@ impl Dataset {
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
         let mut e = 0.0;
-        let mut g = [0.0; NF];
+        let mut g = [0.0; NW];
         for (pe, pg) in parts {
             e += pe;
-            for i in 0..NF {
+            for i in 0..NW {
                 g[i] += pg[i];
             }
         }
@@ -328,7 +336,7 @@ impl Dataset {
 
 /// The `k` that best fits the results with the weights held fixed
 /// (golden-section search on log k).
-pub fn fit_k(data: &Dataset, w: &[f64; NF]) -> f64 {
+pub fn fit_k(data: &Dataset, w: &[f64; NW]) -> f64 {
     let (mut lo, mut hi) = ((1e-6f64).ln(), (1.0f64).ln());
     let phi = (5f64.sqrt() - 1.0) / 2.0;
     let f = |lk: f64| data.mse(w, lk.exp());
@@ -358,8 +366,11 @@ pub struct FitConfig {
     pub epochs: u32,
     /// Adam step size, in weight units of the starting weights.
     pub lr: f64,
-    /// Features left at their starting value.
+    /// Features (indices into [`crate::eval::FEATURE_NAMES`]) whose opening
+    /// and endgame weights stay at their starting values.
     pub frozen: Vec<usize>,
+    /// Keep each feature's opening and endgame weights equal (a flat fit).
+    pub tied: bool,
     pub threads: usize,
 }
 
@@ -369,6 +380,7 @@ impl Default for FitConfig {
             epochs: 3000,
             lr: 0.5,
             frozen: vec![],
+            tied: false,
             threads: 4,
         }
     }
@@ -382,7 +394,7 @@ pub struct FitReport {
     pub end_train: f64,
     pub end_valid: f64,
     /// Fitted weights before rounding.
-    pub raw: [f64; NF],
+    pub raw: [f64; NW],
 }
 
 /// Fit the weights to the results, starting from `start`. The sigmoid scale
@@ -400,13 +412,20 @@ pub fn fit(
     let start_train = train.mse(&w, k);
     let start_valid = valid.mse(&w, k);
     let (b1, b2, eps) = (0.9, 0.999, 1e-12);
-    let mut m = [0.0; NF];
-    let mut v = [0.0; NF];
+    let mut m = [0.0; NW];
+    let mut v = [0.0; NW];
     let mut best = (start_valid, w);
     for t in 1..=cfg.epochs {
-        let (e, g) = train.mse_grad(&w, k, cfg.threads);
-        for i in 0..NF {
-            if cfg.frozen.contains(&i) {
+        let (e, mut g) = train.mse_grad(&w, k, cfg.threads);
+        if cfg.tied {
+            for i in 0..NF {
+                let s = g[i] + g[NF + i];
+                g[i] = s;
+                g[NF + i] = s;
+            }
+        }
+        for i in 0..NW {
+            if cfg.frozen.contains(&(i % NF)) {
                 continue;
             }
             m[i] = b1 * m[i] + (1.0 - b1) * g[i];
