@@ -131,10 +131,7 @@ pub fn play_training_game(
         Some(Color::Yellow) => 0,
         None => 1,
     };
-    feats
-        .into_iter()
-        .map(|f| Sample { f, result })
-        .collect()
+    feats.into_iter().map(|f| Sample { f, result }).collect()
 }
 
 /// Generate training positions on `cfg.threads` threads. `progress` is called

@@ -3,12 +3,12 @@
 use c4engine::board::{parse_moves, Board, Geometry};
 use c4engine::book::Book;
 use c4engine::bookgen::{build, ply_histogram, GenConfig};
+use c4engine::clock::Clock;
 use c4engine::eval::{EvalWeights, FEATURE_NAMES};
-use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits};
-use c4engine::clock::Clock;
 use c4engine::selfplay::{play_match, MatchResult, Rng, Timing};
+use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::Arc;
@@ -277,10 +277,7 @@ fn cmd_play(args: &Args) -> Result<(), String> {
             let c = choose_action(&mut engine, &game, lim);
             if let Some(ck) = clock.as_mut() {
                 ck.charge(t.elapsed());
-                println!(
-                    "(engine clock: {:.1}s left)",
-                    ck.remaining.as_secs_f64()
-                );
+                println!("(engine clock: {:.1}s left)", ck.remaining.as_secs_f64());
             }
             let detail = match &c.info {
                 Some(i) if !c.note.is_empty() => {
@@ -546,11 +543,13 @@ fn cmd_tune_gen(args: &Args) -> Result<(), String> {
         cfg.random_min = a.parse().map_err(|_| format!("bad --random {r}"))?;
         cfg.random_max = b.parse().map_err(|_| format!("bad --random {r}"))?;
     }
-    cfg.limits = if args.get("time").is_some() || args.get("depth").is_some() || args.get("nodes").is_some() {
-        args.limits(0.0)?
-    } else {
-        Limits::nodes(20_000)
-    };
+    cfg.limits =
+        if args.get("time").is_some() || args.get("depth").is_some() || args.get("nodes").is_some()
+        {
+            args.limits(0.0)?
+        } else {
+            Limits::nodes(20_000)
+        };
     let out = args.get("out").ok_or("--out FILE is required")?;
     let t = Instant::now();
     let games = cfg.games;
@@ -580,7 +579,9 @@ fn cmd_tune_gen(args: &Args) -> Result<(), String> {
 
 fn cmd_tune_fit(args: &Args) -> Result<(), String> {
     let geo = args.size("9x9")?;
-    let files = args.get("data").ok_or("--data FILE[,FILE...] is required")?;
+    let files = args
+        .get("data")
+        .ok_or("--data FILE[,FILE...] is required")?;
     let mut samples = vec![];
     for f in files.split(',').filter(|f| !f.is_empty()) {
         samples.extend(tune::load(f, geo)?);

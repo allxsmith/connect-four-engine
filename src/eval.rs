@@ -239,7 +239,10 @@ impl Evaluator {
     #[inline]
     pub fn evaluate_red(&self, b: &Board) -> i32 {
         let f = self.features(b);
-        f.iter().zip(self.weights.0.iter()).map(|(f, w)| f * w).sum()
+        f.iter()
+            .zip(self.weights.0.iter())
+            .map(|(f, w)| f * w)
+            .sum()
     }
 
     /// Feature counts, Red's minus Yellow's (tempo: +1 when Red is to move).
@@ -284,7 +287,11 @@ impl Evaluator {
             centre += diff * self.col_weight[c];
         }
         f[F_CENTRE] = centre;
-        f[F_TEMPO] = if b.side_to_move() == Color::Red { 1 } else { -1 };
+        f[F_TEMPO] = if b.side_to_move() == Color::Red {
+            1
+        } else {
+            -1
+        };
         f
     }
 

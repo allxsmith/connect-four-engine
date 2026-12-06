@@ -25,7 +25,13 @@ fn clocks_parse() {
 fn budgets_fit_inside_the_bank() {
     for geo in Geometry::bga_sizes() {
         let empty = Board::new(geo);
-        for (bank, inc) in [(300.0, 0.0), (60.0, 2.0), (5.0, 0.0), (0.2, 0.0), (0.0, 1.0)] {
+        for (bank, inc) in [
+            (300.0, 0.0),
+            (60.0, 2.0),
+            (5.0, 0.0),
+            (0.2, 0.0),
+            (0.0, 1.0),
+        ] {
             let c = Clock::new(Duration::from_secs_f64(bank), Duration::from_secs_f64(inc));
             let l = c.limits(&empty, Duration::from_millis(100));
             let (soft, hard) = (l.soft.unwrap(), l.time.unwrap());
@@ -38,8 +44,10 @@ fn budgets_fit_inside_the_bank() {
             assert!(hard >= Duration::from_millis(10));
         }
         // More time per move with more time in the bank.
-        let small = Clock::new(Duration::from_secs(30), Duration::ZERO).limits(&empty, Duration::ZERO);
-        let big = Clock::new(Duration::from_secs(300), Duration::ZERO).limits(&empty, Duration::ZERO);
+        let small =
+            Clock::new(Duration::from_secs(30), Duration::ZERO).limits(&empty, Duration::ZERO);
+        let big =
+            Clock::new(Duration::from_secs(300), Duration::ZERO).limits(&empty, Duration::ZERO);
         assert!(big.soft.unwrap() > small.soft.unwrap());
     }
 }

@@ -20,10 +20,9 @@ fn stage1_eval_red(b: &Board) -> i32 {
         for c in 0..geo.cols as i32 {
             for &(dr, dc) in &dirs {
                 let cells: Vec<(i32, i32)> = (0..4).map(|k| (r + dr * k, c + dc * k)).collect();
-                if cells
-                    .iter()
-                    .any(|&(rr, cc)| rr < 0 || cc < 0 || rr >= geo.rows as i32 || cc >= geo.cols as i32)
-                {
+                if cells.iter().any(|&(rr, cc)| {
+                    rr < 0 || cc < 0 || rr >= geo.rows as i32 || cc >= geo.cols as i32
+                }) {
                     continue;
                 }
                 let (mut nr, mut ny) = (0, 0);
@@ -139,7 +138,10 @@ fn weight_specs_round_trip() {
     assert_eq!(w.get("centre"), Some(7));
     assert_eq!(w.get("zugzwang"), Some(-3));
     assert_eq!(EvalWeights::from_spec(&w.to_spec(), geo).unwrap(), w);
-    assert_eq!(EvalWeights::from_spec("tuned", geo).unwrap(), EvalWeights::tuned(geo));
+    assert_eq!(
+        EvalWeights::from_spec("tuned", geo).unwrap(),
+        EvalWeights::tuned(geo)
+    );
     assert_eq!(
         EvalWeights::from_spec("default", geo).unwrap(),
         EvalWeights::tuned(geo)

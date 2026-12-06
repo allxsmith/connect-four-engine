@@ -14,9 +14,9 @@
 //! * [`tuned`]: the tuned weights, one set per board size.
 
 pub mod board;
-pub mod clock;
 pub mod book;
 pub mod bookgen;
+pub mod clock;
 pub mod eval;
 pub mod opening;
 pub mod search;
