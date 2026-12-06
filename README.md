@@ -112,6 +112,33 @@ book holds proven results from a win/draw/loss solver (`src/solver.rs`).
 `book/README.md` has the format and how to extend it, and `book/build.sh`
 rebuilds it.
 
+| Size | Positions | Deepest search | Notes |
+|---|---|---|---|
+| 6x7 | 337 | proven (272 of them) | empty board proven a win in the centre; swap opening 1,1,2 proven a draw |
+| 8x9 | 547 | 13 | |
+| 9x8 | 477 | 13 | |
+| 9x9 | 1,051 | 17 | every position to the swap decision at depth 16 to 17 |
+| 10x10 | 758 | 15 | every position to the swap decision at depth 14 to 15 |
+
+The whole book is 41 KB.
+
+Book against no book, same evaluation, 0.1 seconds a move, paired games with
+seats exchanged and random openings (the first player's opening discs are
+random under swap, so the switch decision and the moves after it come from
+the book):
+
+| Board and rule | Games | Book scores |
+|---|---|---|
+| 9x9 swap | 200 | 51.8% (102 wins, 95 losses, 3 draws) |
+| 10x10 swap | 100 | 52% (52 to 48) |
+| 10x10 none | 100 | 58% (58 to 42) |
+
+So far the book is worth little on the big boards: games there are decided
+long after the book ends, and the book is only as good as the evaluation
+behind its searches (on 9x9 and 10x10 deep searches prefer column 4 to the
+centre, which tuning should look at). Rebuilding it after tuning is one
+command per size.
+
 ## Strength and speed (stage 1)
 
 On one core of the build machine, 1 second per position:

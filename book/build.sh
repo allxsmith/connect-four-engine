@@ -28,5 +28,7 @@ build --size 8x9 --full 3 --tree 4 --plan-tree 5 --depth 13 --nodes 8000000
 build --size 9x8 --full 3 --tree 4 --plan-tree 5 --depth 13 --nodes 8000000
 # 6x7 is solved: prove each position won, drawn or lost where the solver
 # finishes within the node limit, otherwise fall back to a deep search.
-build --size 6x7 --full 3 --tree 5 --plan-tree 6 --depth 16 --nodes 30000000 --solve-nodes 400000000
+# Proven children then prove their parents, up to the empty board.
+build --size 6x7 --full 3 --depth 16 --nodes 30000000 --solve-nodes 400000000
+build --size 6x7 --full 3 --tree 4 --plan-tree 5 --depth 14 --nodes 10000000 --solve-nodes 50000000
 "$C4" book info --book "$OUT"

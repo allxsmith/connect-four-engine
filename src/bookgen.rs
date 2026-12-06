@@ -157,6 +157,17 @@ fn evaluate(
     search(engine)
 }
 
+/// Depth at which a stored position counts as done. With a node cap the
+/// search may stop an iteration or two short of `depth`; such a result is
+/// what the same settings give again, so it is not searched a second time.
+fn done_depth(cfg: &GenConfig) -> u32 {
+    if cfg.nodes.is_some() {
+        cfg.depth.saturating_sub(2)
+    } else {
+        cfg.depth
+    }
+}
+
 /// Evaluate every node of a level that the book lacks, in parallel.
 fn evaluate_level(
     book: &mut Book,
@@ -168,7 +179,7 @@ fn evaluate_level(
 ) {
     let todo: Vec<Board> = nodes
         .values()
-        .filter(|n| !book.has(&n.board, cfg.depth))
+        .filter(|n| !book.has(&n.board, done_depth(cfg)))
         .map(|n| n.board)
         .collect();
     stats.reused += nodes.len() - todo.len();
@@ -264,6 +275,14 @@ pub fn build(
     for nodes in levels.values() {
         evaluate_level(book, nodes, cfg, &mut stats, checkpoint, log);
     }
+    let proved = back_up(book, &levels);
+    if proved > 0 {
+        log(format!(
+            "{geo}: {proved} positions proven from their children"
+        ));
+        stats.proven += proved;
+        checkpoint(book);
+    }
 
     // 2 and 3. Both-sides trees from the empty board and from our own openings.
     let mut levels: Levels = BTreeMap::new();
@@ -335,6 +354,68 @@ pub fn build(
         ply += 1;
     }
     stats
+}
+
+/// Prove positions from proven children, deepest ply first: a position is won
+/// if some move wins at once or leaves the opponent a proven loss, and has a
+/// proven value if every child does. This is how the 6x7 book gets proven
+/// results for the first plies, where the solver alone runs out of nodes.
+/// Returns how many positions were newly proven.
+fn back_up(book: &mut Book, levels: &Levels) -> usize {
+    let mut proved = 0;
+    for nodes in levels.values().rev() {
+        for n in nodes.values() {
+            let b = n.board;
+            if book.entry(&b).is_some_and(|e| e.score.is_proven()) {
+                continue;
+            }
+            let cols = b.geometry().cols as i32;
+            let mut moves = b.legal_moves();
+            moves.sort_by_key(|&c| ((2 * c as i32 - (cols - 1)).abs(), c));
+            let mut best: Option<(i32, usize, BookScore)> = None;
+            let mut all_proven = true;
+            for c in moves {
+                let score = if b.is_winning_move(c) {
+                    BookScore::Win(Some(1))
+                } else {
+                    let mut child = b;
+                    child.play(c);
+                    match book.entry(&child) {
+                        Some(e) if e.score.is_proven() => match e.score.flip() {
+                            BookScore::Win(Some(d)) => BookScore::Win(Some(d + 1)),
+                            BookScore::Loss(Some(d)) => BookScore::Loss(Some(d + 1)),
+                            other => other,
+                        },
+                        _ => {
+                            all_proven = false;
+                            continue;
+                        }
+                    }
+                };
+                let rank = match score {
+                    BookScore::Win(_) => 1,
+                    BookScore::Draw => 0,
+                    _ => -1,
+                };
+                if best.is_none_or(|(r, _, _)| rank > r) {
+                    best = Some((rank, c, score));
+                }
+            }
+            let Some((rank, col, score)) = best else {
+                continue;
+            };
+            if rank == 1 || all_proven {
+                // In a lost position keep the search's (most stubborn) move.
+                let col = match book.probe(&b) {
+                    Some(m) if rank == -1 => m.col,
+                    _ => col,
+                };
+                book.insert(&b, col, score, 127, true);
+                proved += 1;
+            }
+        }
+    }
+    proved
 }
 
 /// Count of positions per ply in a book section, for reports.

@@ -21,7 +21,11 @@ Run `c4 book info` for the current numbers. The recipe is `build.sh`:
 | 9x9 | ply 3 (swap decision) | 17 | empty board to ply 4, own pie/swap openings to ply 6 | 15 |
 | 10x10 | ply 3 | 15 | empty board to ply 4, own openings to ply 5 | 14 |
 | 8x9, 9x8 | ply 3 | 13 | empty board to ply 4, own openings to ply 5 | 13 |
-| 6x7 | ply 3 | proven where the solver finishes, else 16 | empty board to ply 5, own openings to ply 6 | same |
+| 6x7 | ply 3 | proven where the solver finishes, else 16 | empty board to ply 4, own openings to ply 5 | proven where the solver finishes, else 14 |
+
+On 6x7, positions the solver cannot finish are then proven from their proven
+children where possible, which is how the empty board itself is proven a win
+for the centre column.
 
 A "both-sides tree" follows the book move wherever the engine is to move and
 every reply wherever the opponent is, once for each colour, so the engine stays

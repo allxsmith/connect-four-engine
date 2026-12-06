@@ -20,7 +20,7 @@ USAGE:
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
   c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4]
-              [--a default] [--b plain]  (weights: default|plain[,key=value...])
+              [--a default] [--b plain]  (weights: default|plain[,key=value...]) [--show]
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
@@ -394,6 +394,7 @@ fn cmd_match(args: &Args) -> Result<(), String> {
     let seed: u64 = args.num("seed", 7)?;
     let wa = weights_named(args.get("a").unwrap_or("default"))?;
     let wb = weights_named(args.get("b").unwrap_or("plain"))?;
+    let show = args.flag("show");
     let mut a = args.engine_with_book(geo, wa, "a-book")?;
     let mut b = args.engine_with_book(geo, wb, "b-book")?;
     let t = Instant::now();
@@ -422,6 +423,10 @@ fn cmd_match(args: &Args) -> Result<(), String> {
                 if a_first { "first" } else { "second" },
                 rec.plies
             );
+            if show {
+                let log: Vec<String> = rec.actions.iter().map(|x| x.to_string()).collect();
+                eprintln!("          {}", log.join(" "));
+            }
         },
     );
     println!(

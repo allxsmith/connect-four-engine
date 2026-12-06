@@ -776,6 +776,22 @@ mod book {
     }
 
     #[test]
+    fn built_in_book_knows_the_classic_board_is_won_in_the_centre() {
+        let geo = Geometry::classic();
+        let m = Book::builtin().probe(&Board::new(geo)).unwrap();
+        assert_eq!(m.col, 3, "the winning first move is the middle column");
+        assert!(matches!(m.score, BookScore::Win(_)), "{:?}", m.score);
+        // Starting on the edge loses (Yellow to move is proven to win).
+        let edge = Board::from_moves(geo, &[0]).unwrap();
+        let reply = Book::builtin().probe(&edge).unwrap();
+        assert!(
+            matches!(reply.score, BookScore::Win(_)),
+            "{:?}",
+            reply.score
+        );
+    }
+
+    #[test]
     fn built_in_book_covers_the_big_board_openings() {
         let book = Book::builtin();
         for (r, c) in [(9, 9), (10, 10)] {
