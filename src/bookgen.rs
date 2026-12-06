@@ -124,6 +124,7 @@ fn evaluate(
         depth: Some(cfg.depth),
         nodes: cfg.nodes,
         time: None,
+        soft: None,
     };
     let search = |engine: &mut Engine| {
         engine.clear();
@@ -203,7 +204,7 @@ fn evaluate_level(
             let todo = &todo;
             let next = &next;
             s.spawn(move || {
-                let mut engine = Engine::new(cfg.geo, EvalWeights::default(), cfg.hash_mb);
+                let mut engine = Engine::new(cfg.geo, EvalWeights::tuned(cfg.geo), cfg.hash_mb);
                 let mut solver = cfg.solve_nodes.map(|_| Solver::new(cfg.hash_mb));
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);

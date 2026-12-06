@@ -325,7 +325,7 @@ pub fn decide_swap(engine: &mut Engine, b: &Board, limits: Limits) -> Choice {
 /// take whichever side is better. Returns the next disc of the best plan.
 pub fn balanced_opening(engine: &mut Engine, b: &Board, drops_left: u32, limits: Limits) -> Choice {
     let start = Instant::now();
-    let budget = limits.time;
+    let budget = limits.soft.or(limits.time);
     // All ways to place the remaining discs, one per distinct end position
     // (a position and its mirror image count once).
     let mut plans: Vec<(Vec<usize>, Board)> = vec![];
@@ -359,6 +359,7 @@ pub fn balanced_opening(engine: &mut Engine, b: &Board, drops_left: u32, limits:
         depth: Some(limits.depth.unwrap_or(depth).min(depth)),
         time: None,
         nodes: Some(200_000),
+        soft: None,
     };
     let mut scored: Vec<(i32, Vec<usize>, Board)> = vec![];
     for (seq, pos) in plans {
@@ -382,12 +383,14 @@ pub fn balanced_opening(engine: &mut Engine, b: &Board, drops_left: u32, limits:
                     time: Some(left.mul_f64(0.9) / finalists as u32),
                     depth: limits.depth,
                     nodes: limits.nodes,
+                    soft: None,
                 }
             }
             None => Limits {
                 depth: limits.depth,
                 nodes: limits.nodes,
                 time: None,
+                soft: None,
             },
         };
         if per.time.is_none_or(|t| t > Duration::from_millis(5)) {

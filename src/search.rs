@@ -52,8 +52,12 @@ pub fn describe_score(score: i32, plies: u32) -> String {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
     pub depth: Option<u32>,
+    /// Hard limit: the search stops here, even in the middle of an iteration.
     pub time: Option<Duration>,
     pub nodes: Option<u64>,
+    /// Soft limit (with a clock, see [`crate::clock`]): no new iteration is
+    /// started that would likely run past it.
+    pub soft: Option<Duration>,
 }
 
 impl Limits {
@@ -136,7 +140,7 @@ impl Engine {
     }
 
     pub fn with_defaults(geo: Geometry) -> Engine {
-        Engine::new(geo, EvalWeights::default(), 64)
+        Engine::new(geo, EvalWeights::tuned(geo), 64)
     }
 
     /// Give the engine an opening book (or take it away with `None`).
@@ -170,8 +174,15 @@ impl Engine {
     }
 
     fn ensure_geometry(&mut self, geo: Geometry) {
-        if self.eval.geometry() != geo {
-            self.eval = Evaluator::new(geo, self.eval.weights);
+        let old = self.eval.geometry();
+        if old != geo {
+            // An engine on its size's tuned weights moves to the new size's.
+            let w = if self.eval.weights == EvalWeights::tuned(old) {
+                EvalWeights::tuned(geo)
+            } else {
+                self.eval.weights
+            };
+            self.eval = Evaluator::new(geo, w);
             self.clear();
         }
     }
@@ -268,9 +279,14 @@ impl Engine {
                 info.solved = true;
                 break;
             }
-            if let (Some(t), None) = (limits.time, limits.depth) {
-                // The next iteration usually costs several times this one.
-                if info.elapsed.as_secs_f64() > t.as_secs_f64() * 0.45 {
+            if limits.depth.is_none() {
+                // The next iteration usually costs a few times this one.
+                let stop_at = match (limits.soft, limits.time) {
+                    (Some(s), _) => Some(s.as_secs_f64() * 0.6),
+                    (None, Some(t)) => Some(t.as_secs_f64() * 0.45),
+                    (None, None) => None,
+                };
+                if stop_at.is_some_and(|x| info.elapsed.as_secs_f64() > x) {
                     break;
                 }
             }
