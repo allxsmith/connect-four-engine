@@ -6,10 +6,10 @@ import { themes as prismThemes } from 'prism-react-renderer';
 
 const repo = 'https://github.com/allxsmith/connect-four-engine';
 
-// Where the site is served is not decided yet (see issue #11), so the URL
-// comes from the environment at deploy time. The placeholder only feeds the
-// sitemap, canonical links and robots.txt of local and CI builds, which
-// nothing publishes.
+// The live site is https://connect4.allxsmith.com, and each pull request gets
+// a preview on pages.dev, so CI sets DOCS_SITE_URL to the address a build will
+// be served at (.github/workflows/docs.yml). The placeholder only feeds the
+// sitemap, canonical links and robots.txt of local builds.
 const siteUrl =
   process.env.DOCS_SITE_URL || 'https://connect-four-engine.local';
 const baseUrl = process.env.DOCS_BASE_URL || '/';

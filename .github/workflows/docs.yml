@@ -1,6 +1,19 @@
 name: Docs
 
-# Builds the docs site and checks it. Nothing here publishes the site.
+# Builds the docs site and checks it, then publishes it to Cloudflare Pages:
+# a preview for each pull request (issue #15) and the live site at
+# https://connect4.allxsmith.com on every push to main (issue #11).
+#
+# Security: building and deploying are separate jobs. `build` runs repo code
+# (pnpm install, docusaurus.config.js, every build script) and holds no
+# secrets. The deploy jobs run no repo code at all: they never check out the
+# repo, they only download the built site and hand it to wrangler. So the
+# Cloudflare token never meets code from a pull request. Same split as
+# allxsmith/bestax's test-deploy.yml.
+#
+# Setup (once): the Pages project `connect-four-engine` and two Actions
+# secrets, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. See
+# docs/docs/getting-started/hosting.md.
 on:
   push:
     branches: [main]
@@ -28,8 +41,8 @@ on:
       - '*.md'
       - '.github/workflows/docs.yml'
 
-permissions:
-  contents: read
+# No workflow-level grants; each job takes exactly what it needs.
+permissions: {}
 
 concurrency:
   group: docs-${{ github.ref }}
@@ -37,8 +50,15 @@ concurrency:
 
 jobs:
   build:
+    name: Build
     # Playwright 1.57 (for the screenshots) has no browser build for Ubuntu 26.04.
     runs-on: ubuntu-24.04
+    # Read-only, and no secrets: this job runs code from the pull request.
+    permissions:
+      contents: read
+    outputs:
+      branch: ${{ steps.site.outputs.branch }}
+      url: ${{ steps.site.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -49,6 +69,36 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+
+      # Where this build will be served, so canonical links, the sitemap,
+      # robots.txt and llms.txt point at the right address. A pull request
+      # goes to its branch alias on pages.dev, main to the live domain.
+      #
+      # github.head_ref is the PR author's text: it reaches the shell only
+      # through an environment variable and is cut down to [a-z0-9-] before it
+      # is used anywhere. That is also what Cloudflare does to a branch name
+      # to make the alias (lowercase, anything else becomes a hyphen), kept to
+      # 28 characters. A branch that would come out as "main" is renamed so a
+      # preview can never land on production.
+      - name: Site address
+        id: site
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            SAFE=$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-' | cut -c1-28 | sed 's/^-*//; s/-*$//')
+            if [ -z "$SAFE" ] || [ "$SAFE" = "main" ]; then SAFE="pr-$PR_NUMBER"; fi
+            URL="https://$SAFE.connect-four-engine.pages.dev"
+          else
+            SAFE=main
+            URL="https://connect4.allxsmith.com"
+          fi
+          echo "branch=$SAFE" >> "$GITHUB_OUTPUT"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "DOCS_SITE_URL=$URL" >> "$GITHUB_ENV"
+
       - name: CLI reference matches the engine's help text
         run: pnpm gen:cli:check
       - name: Formatting
@@ -71,3 +121,103 @@ jobs:
           name: docs-screenshots
           path: screenshots/
           retention-days: 7
+
+      # The deploy jobs never check out the repo: this artifact is the only
+      # thing that crosses over. include-hidden-files keeps dotfiles (the
+      # action drops them by default), and an empty build fails here rather
+      # than replacing the site with nothing.
+      - name: Upload site
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: docs/build
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  preview:
+    name: Preview deployment
+    runs-on: ubuntu-latest
+    needs: build
+    # Fork and Dependabot pull requests get no Actions secrets, so the deploy
+    # would fail on an empty token. They still build above; the preview is
+    # skipped, not red.
+    if: |
+      github.event_name == 'pull_request' &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write # the preview comment
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site
+          path: docs/build
+
+      # The branch name was cleaned to [a-z0-9-] in the build job, so it is
+      # safe to put in the command.
+      - name: Deploy preview to Cloudflare Pages
+        id: deploy
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy docs/build --project-name=connect-four-engine --branch=${{ needs.build.outputs.branch }} --commit-hash=${{ github.event.pull_request.head.sha }} --commit-dirty=true
+
+      # One comment per pull request, updated on every push.
+      - name: Comment the preview link
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          ALIAS_URL: ${{ needs.build.outputs.url }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const marker = '<!-- docs-preview -->';
+            const body = [
+              marker,
+              '## Docs preview',
+              '',
+              `Preview: ${process.env.ALIAS_URL}`,
+              `This build: ${process.env.DEPLOY_URL}`,
+              '',
+              `Built from ${process.env.SHA.slice(0, 7)}.`,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const mine = comments.find(
+              (c) => c.user.type === 'Bot' && c.body.includes(marker)
+            );
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+  deploy:
+    name: Deploy to connect4.allxsmith.com
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Runs no repo code and needs no GitHub grants.
+    permissions: {}
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site
+          path: docs/build
+
+      # main is the project's production branch, so this updates
+      # connect-four-engine.pages.dev and connect4.allxsmith.com.
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy docs/build --project-name=connect-four-engine --branch=main --commit-hash=${{ github.sha }} --commit-dirty=true

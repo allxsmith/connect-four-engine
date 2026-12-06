@@ -1,0 +1,25 @@
+# Cloudflare Pages response headers.
+#
+# Pages reads this file from the root of the build; Docusaurus copies
+# everything in static/ there as it is.
+#
+# Docusaurus puts a content hash in every asset name it emits
+# (assets/js/main.<hash>.js), so those can be cached for good: a change makes
+# a new URL. Everything without a hash, above all the HTML and the llms.txt
+# files, must revalidate, or readers see a stale site after a deploy.
+
+# Hashed build output.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Rebuilt on every deploy and read by agents that should not see stale pages.
+/llms.txt
+  Cache-Control: public, max-age=0, must-revalidate
+/llms-full.txt
+  Cache-Control: public, max-age=0, must-revalidate
+
+# HTML and everything else without a hash.
+/*
+  Cache-Control: public, max-age=0, must-revalidate
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

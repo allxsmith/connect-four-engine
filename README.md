@@ -6,7 +6,8 @@ swap opening rules. It is written in Rust with no dependencies: bitboards up
 to 10x10, alpha-beta search, an evaluation tuned by self-play, an opening book
 and a time manager for BGA clocks.
 
-**The documentation lives in the docs site** (`docs/`). Run it locally with
+**The documentation lives in the docs site** at
+[connect4.allxsmith.com](https://connect4.allxsmith.com) (source in `docs/`). Run it locally with
 `pnpm install && pnpm docs`, or read the Markdown under `docs/docs/`.
 
 ## Quick start
