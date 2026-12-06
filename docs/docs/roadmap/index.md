@@ -44,8 +44,11 @@ it should be cleared with BGA first.
 ## This site
 
 The docs site's own work is tracked in
-[#13](https://github.com/allxsmith/connect-four-engine/issues/13). Still to
-come: deploying it on every merge with a preview for each pull request, once
-a host and a domain are chosen
-([#11](https://github.com/allxsmith/connect-four-engine/issues/11)), and
-search once the site is public.
+[#13](https://github.com/allxsmith/connect-four-engine/issues/13). It is
+hosted on Cloudflare Pages at
+[connect4.allxsmith.com](https://connect4.allxsmith.com), deployed on every
+merge to `main`, with a preview for each pull request
+([#11](https://github.com/allxsmith/connect-four-engine/issues/11),
+[#15](https://github.com/allxsmith/connect-four-engine/issues/15); see
+[Hosting and previews](../getting-started/hosting.md)). Still to come: search,
+once the site is public.

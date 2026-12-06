@@ -20,6 +20,15 @@ it: tick "Docs updated", or say why no docs change is needed.
 
 CI fails when the CLI reference is out of date with the engine's help text.
 
+## Previews
+
+A pull request from a branch in this repository that changes the docs gets a
+comment with a preview of the site built from it, at
+`https://<branch>.connect-four-engine.pages.dev`, updated on every push. Fork
+pull requests are built and checked but get no preview. Merging to `main`
+publishes the site at [connect4.allxsmith.com](https://connect4.allxsmith.com).
+See [Hosting and previews](./hosting.md).
+
 ## Checks
 
 Run what CI runs before you push:

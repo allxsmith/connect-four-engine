@@ -8,6 +8,7 @@ const sidebars = {
     'getting-started/install',
     'getting-started/first-game',
     'getting-started/contributing',
+    'getting-started/hosting',
   ],
   variants: [
     'variants/board-sizes',
