@@ -37,6 +37,8 @@ cargo build --release
 # Tune: generate self-play positions, then fit the weights to the results
 ./target/release/c4 tune gen --size 9x9 --games 2000 --threads 4 --out d9x9.bin
 ./target/release/c4 tune fit --size 9x9 --data d9x9.bin --start tuned
+# ...or tune on match results with SPSA
+./target/release/c4 tune spsa --size 9x9 --iterations 2000 --nodes 20000 --threads 4
 
 # The opening book: what is in it, and what it says about a position
 ./target/release/c4 book info
@@ -100,12 +102,13 @@ code can call the engine directly.
   threat as lost, play a forced block without spending depth, and never play
   directly under an opponent threat. Wins are scored by the ply they happen
   on, so the engine always takes the fastest win and the slowest loss.
-- **Evaluation** (`src/eval.rs`): a weighted sum of 14 features: open ones,
+- **Evaluation** (`src/eval.rs`): a weighted sum of 16 features: open ones,
   twos and threes in every four-cell window, threat cells split by zugzwang
   parity and by whether an opponent threat sits below, stacked threats, frozen
-  columns, shadowed threats, centre control, tempo and a zugzwang indicator.
-  The weights are tuned per board size by self-play (`src/tuned.rs`,
-  `TUNING.md`). The parity rule is derived per size from which player fills
+  columns, shadowed and near threats, good-row space for new threats, centre
+  control, tempo and a zugzwang indicator. Each feature has an opening and an
+  endgame weight, blended by how full the board is. The weights are tuned per
+  board size by self-play (`src/tuned.rs`, `TUNING.md`). The parity rule is derived per size from which player fills
   the last column, which reproduces the classic odd/even rule on 6x7 and
   flips it on 9 rows x 8 columns; the tuning measures what it is worth.
 - **Time management** (`src/clock.rs`): with `--clock BANK+INCREMENT` the
@@ -133,12 +136,13 @@ rebuilds it.
 | Size | Positions | Deepest search | Notes |
 |---|---|---|---|
 | 6x7 | 337 | proven (272 of them) | empty board proven a win in the centre; swap opening 1,1,2 proven a draw |
-| 8x9 | 547 | 13 | |
-| 9x8 | 477 | 13 | |
-| 9x9 | 1,051 | 17 | every position to the swap decision at depth 16 to 17 |
-| 10x10 | 758 | 15 | every position to the swap decision at depth 14 to 15 |
+| 8x9 | 614 | 13 | |
+| 9x8 | 488 | 13 | |
+| 9x9 | 787 | 17 | every position to the swap decision at depth 16 to 17 |
+| 10x10 | 747 | 15 | every position to the swap decision at depth 14 to 15 |
 
-The whole book is 41 KB.
+The whole book is 39 KB. It was rebuilt with the tuned evaluation in stage 3
+(6x7 kept as it was, since its tuning made no difference there).
 
 Book against no book, same evaluation, 0.1 seconds a move, paired games with
 seats exchanged and random openings (the first player's opening discs are
@@ -151,11 +155,9 @@ the book):
 | 10x10 swap | 100 | 52% (52 to 48) |
 | 10x10 none | 100 | 58% (58 to 42) |
 
-So far the book is worth little on the big boards: games there are decided
-long after the book ends, and the book is only as good as the evaluation
-behind its searches (on 9x9 and 10x10 deep searches prefer column 4 to the
-centre, which tuning should look at). Rebuilding it after tuning is one
-command per size.
+Those numbers are for the stage 2 book, built with the hand-made
+evaluation: games on the big boards are decided long after the book ends,
+and a book is only as good as the evaluation behind its searches.
 
 ## Self-play tuning (stage 3)
 
@@ -177,7 +179,22 @@ On 6x7 the board is small enough that a tenth of a second searches most of
 the way to the end, so the evaluation hardly matters there (and the book
 holds proven results for the opening).
 
-STAGE3_BOOK
+Then a second round on the two sizes that matter most here: separate
+opening and endgame weights, two new threat features, more self-play data and
+SPSA, which tunes on match results directly. It added a little: the new
+weights score 53.4% against the first tuned ones on 9x9 (424, 370, 6 in 800
+games) and 53.5% on 10x10 (320, 278, 2 in 600), about +20 Elo, at the edge
+of what that many games can show. One set of weights, tuned on 9x9, serves
+both sizes; `TUNING.md` has the details and what did not help.
+
+The whole stage 3 engine (both rounds of tuning and the rebuilt book) against
+the engine on main before it (hand-made evaluation, stage 2 book), 0.1
+seconds a move, paired games with seats exchanged:
+
+| Board and rule | Games | Stage 3 scores | Wins, losses, draws | Elo (95% range) |
+|---|---|---|---|---|
+| 9x9 swap | 400 | 66.2% | 263, 133, 4 | +117 (81 to 153) |
+| 10x10 swap | 400 | 67.1% | 268, 131, 1 | +124 (88 to 160) |
 
 ## Strength and speed (stage 1)
 
@@ -232,8 +249,9 @@ opening book covers that.
 2. **Opening book**: for 6x7, proven results; for the big boards,
    books built by deep searches on the swap-rule openings, especially 9x9.
 3. **Self-play tuning (this)**: per-size weights fitted to self-play results
-   (Texel's method), a rebuilt book, and a clock-aware time manager. SPSA on
-   match results and new zugzwang features are the next steps here.
+   (Texel's method), then opening and endgame weights tuned by SPSA on match
+   results for 9x9 and 10x10, a rebuilt book, and a clock-aware time manager.
+   More zugzwang theory in the features is the obvious next step here.
 4. **Neural network**: a small AlphaZero-style policy and value net trained
    from self-play on an AMD RX 6900 XT (ROCm and PyTorch), compared against the
    tuned heuristic. Needs Python bindings (PyO3) and a parallel search.
