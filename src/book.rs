@@ -209,6 +209,17 @@ impl Book {
         self.sections.iter().find(|s| s.geo == geo)
     }
 
+    /// Replace this book's section for `geo` with `other`'s (or drop it if
+    /// `other` has none), for rebuilding one board size at a time.
+    pub fn copy_section(&mut self, other: &Book, geo: Geometry) {
+        self.sections.retain(|s| s.geo != geo);
+        if let Some(s) = other.section(geo) {
+            self.sections.push(s.clone());
+            self.sections
+                .sort_by_key(|s| (s.geo.rows * s.geo.cols, s.geo.rows));
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.sections.iter().map(|s| s.entries.len()).sum()
     }

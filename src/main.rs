@@ -30,6 +30,7 @@ USAGE:
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
                 [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out book/opening.c4b]
   c4 book info  [--book PATH]
+  c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
                 [--explore 0.02] [--weights tuned] [--threads 1] [--seed 1]
   c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1]
@@ -171,6 +172,7 @@ fn main() {
             "build" => cmd_book_build(&args),
             "info" => cmd_book_info(&args),
             "probe" => cmd_book_probe(&args),
+            "copy" => cmd_book_copy(&args),
             other => Err(format!(
                 "unknown book command '{other}' (build, info or probe)"
             )),
@@ -822,6 +824,23 @@ fn cmd_book_build(args: &Args) -> Result<(), String> {
         t.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+fn cmd_book_copy(args: &Args) -> Result<(), String> {
+    let out = args
+        .get("book")
+        .ok_or("--book PATH (the book to change) is required")?;
+    let from = Book::load(args.get("from").ok_or("--from PATH is required")?)?;
+    let mut book = Book::load(out)?;
+    for size in args.get("size").ok_or("--size is required")?.split(',') {
+        let geo = Geometry::parse(size)?;
+        book.copy_section(&from, geo);
+        println!(
+            "{geo}: {} positions",
+            book.section(geo).map_or(0, |s| s.entries.len())
+        );
+    }
+    book.save(out)
 }
 
 fn cmd_book_info(args: &Args) -> Result<(), String> {
