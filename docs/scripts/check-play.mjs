@@ -1,5 +1,6 @@
 // Checks the play page on a running docs site: the engine (WebAssembly, in a
-// web worker) loads, opens a game, answers a move and makes a swap decision.
+// web worker) loads, opens a game, answers a move and makes a swap decision,
+// and the page explains the pie and swap openings as they happen.
 // Takes screenshots of the page along the way.
 //
 //   pnpm --filter docs build && pnpm --filter docs serve --port 3000 --no-open &
@@ -39,6 +40,7 @@ const status = (page) => page.getByRole('status');
 const moves = (page) => page.locator('aside ol li');
 const select = (page, name, value) =>
   page.locator(`select[name="${name}"]`).selectOption(value);
+const guide = (page) => page.getByRole('region', { name: /opening explained/ });
 const waitStatus = (page, re) =>
   status(page).filter({ hasText: re }).waitFor({ timeout: TIMEOUT });
 
@@ -51,7 +53,7 @@ try {
   // 1. 6x7, no opening rule, engine first: it opens, then answers our move.
   {
     const { context, page } = await open('light');
-    await waitStatus(page, /Opening: place disc 1 of 3/);
+    await waitStatus(page, /Swap opening: you place disc 1 of 3 \(Red\)/);
     check(true, 'the engine loads (9x9 swap, you first)');
     await select(page, 'size', '6x7');
     await select(page, 'rule', 'none');
@@ -73,12 +75,23 @@ try {
   // 2. 9x9 swap, you first: three opening discs, then the engine decides.
   {
     const { context, page } = await open('dark');
-    await waitStatus(page, /Opening: place disc 1 of 3/);
-    for (const col of [5, 5, 4]) {
-      await page
+    await waitStatus(page, /Swap opening: you place disc 1 of 3 \(Red\)/);
+    check(
+      /You place the first three discs: Red, Yellow, Red\. Then the engine picks a side/.test(
+        await guide(page).textContent()
+      ),
+      'the page explains the swap opening before the first disc'
+    );
+    const drop = (col) =>
+      page
         .getByRole('button', { name: `Drop a disc in column ${col}` })
         .click();
-    }
+    await drop(5);
+    await waitStatus(page, /Swap opening: you place disc 2 of 3 \(Yellow\)/);
+    check(true, 'the status asks you for the yellow opening disc');
+    await drop(5);
+    await waitStatus(page, /Swap opening: you place disc 3 of 3 \(Red\)/);
+    await drop(4);
     await page.waitForFunction(
       () => {
         const items = [...document.querySelectorAll('aside ol li')];
@@ -88,6 +101,16 @@ try {
       { timeout: TIMEOUT }
     );
     check(true, 'the engine makes the swap decision');
+    await waitStatus(
+      page,
+      /The engine (kept Yellow|switched to Red), so you play/
+    );
+    check(
+      /(kept Yellow|switched to take Red), so you play/.test(
+        await guide(page).textContent()
+      ),
+      'the page says what the engine decided and which colour you play'
+    );
     await page.screenshot({ path: path.join(out, 'play-9x9-swap-dark.png') });
     await context.close();
   }
@@ -101,6 +124,13 @@ try {
     await page
       .getByRole('button', { name: 'Keep Yellow' })
       .waitFor({ timeout: TIMEOUT });
+    await waitStatus(page, /Your call: the engine placed the first disc/);
+    check(
+      /The engine places the first disc\. Then you decide/.test(
+        await guide(page).textContent()
+      ),
+      'the page explains the pie decision that is yours'
+    );
     check(true, 'you get the pie decision on 10x10');
     await page.getByRole('button', { name: 'Switch to Red' }).click();
     await page.waitForFunction(
