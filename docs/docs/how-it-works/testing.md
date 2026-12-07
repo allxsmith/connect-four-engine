@@ -131,7 +131,14 @@ CI prints `c4 bench` and a small book build in each run's summary, so a
 change in speed, or in the node counts (which means the search changed),
 shows up in every pull request.
 
-Still to come from #17: a pipelined `c4 book grow` that keeps every core
-busy between batches (with the stronger book,
-[#12](https://github.com/allxsmith/connect-four-engine/issues/12)), and a
-multi-threaded search for deeper book leaves and play on BGA's clock.
+The rest of #17 came in a second pull request: `c4 book grow` keeps two
+batches in flight so no core waits for a batch's slowest search, and
+searches the replies of one position with one shared hash table
+([Building the book](../opening-book/building.md#9x9-and-10x10-growing-the-book-best-first));
+and the search can use several threads on one position
+([Several threads](./search.md#several-threads-lazy-smp)).
+
+| Job (4 threads)                                                       | Before                  | After                   | Results                                               |
+| --------------------------------------------------------------------- | ----------------------- | ----------------------- | ----------------------------------------------------- |
+| `book grow --size 9x9 --depth 13 --budget 600`, copy of the 9x9 state | 33.6 s, 706 positions   | 28.5 s, 695 positions   | 16% more positions a second, same on any thread count |
+| `bench --size 9x9 --time 2`, after six discs                          | 2.2 million/s, depth 17 | 9.0 million/s, depth 18 | `--search default,threads=4`, +89 Elo at 0.1 s        |

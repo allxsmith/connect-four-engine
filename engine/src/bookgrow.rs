@@ -31,15 +31,23 @@
 //! The raw search results live in a *state* book, saved after every batch,
 //! so a build can be stopped and resumed (or carried on later on a bigger
 //! machine). [`backed_up_book`] turns the state into the playing book.
+//!
+//! Every core stays busy: while one batch's last searches finish, the next
+//! batch, picked from the tree as it stood before, is already running. The
+//! positions that batch expands are the *pending* list, saved with the state,
+//! so a stopped build resumes exactly where it was and gives the same book.
+//! Each search is reproducible (the hash table is cleared at the start of
+//! each expanded position), so a build gives the same book on any number of
+//! threads.
 
 use crate::board::{Board, Geometry};
 use crate::book::{canonical_key, engine_score, Book, BookScore, Entry};
 use crate::eval::EvalWeights;
 use crate::search::{Engine, Limits, MATE};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
 use crate::time::Instant;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
 
 /// Scores beyond this are wins or losses found by the search.
 const MATE_BOUND: i32 = MATE - 1000;
@@ -76,6 +84,11 @@ pub struct GrowConfig {
     pub standard_offset: f64,
     /// Positions scored beyond this (either way) are not expanded.
     pub cutoff: i32,
+    /// Search the children of one expanded position one after another with
+    /// one hash table, cleared only between positions, instead of a cleared
+    /// table for every child. Siblings share most of their trees, so this
+    /// needs fewer nodes.
+    pub share_hash: bool,
 }
 
 impl GrowConfig {
@@ -97,6 +110,7 @@ impl GrowConfig {
             pie_offset: 3.0,
             standard_offset: 3.0,
             cutoff: 600,
+            share_hash: true,
         }
     }
 }
@@ -119,7 +133,11 @@ pub fn book_children(b: &Board) -> Vec<(usize, Board)> {
         .filter_map(|c| {
             let mut child = *b;
             child.play(c);
-            if child.legal_moves().iter().any(|&r| child.is_winning_move(r)) {
+            if child
+                .legal_moves()
+                .iter()
+                .any(|&r| child.is_winning_move(r))
+            {
                 None
             } else {
                 Some((c, child))
@@ -304,12 +322,14 @@ impl Tree {
         out
     }
 
-    /// The `k` cheapest expandable positions.
-    fn cheapest(&self, k: usize, cfg: &GrowConfig) -> Vec<(f64, u64)> {
+    /// The `k` cheapest expandable positions, leaving out `skip`.
+    fn cheapest(&self, k: usize, cfg: &GrowConfig, skip: &HashSet<u64>) -> Vec<(f64, u64)> {
         let mut leaves: Vec<(f64, u64)> = self
             .nodes
             .iter()
-            .filter(|(_, n)| n.reach.is_finite() && self.expandable(n, cfg))
+            .filter(|(key, n)| {
+                n.reach.is_finite() && self.expandable(n, cfg) && !skip.contains(key)
+            })
             .map(|(&key, n)| (n.reach, key))
             .collect();
         leaves.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -330,8 +350,10 @@ pub struct GrowStats {
     pub batches: usize,
 }
 
-fn search_one(engine: &mut Engine, b: &Board, cfg: &GrowConfig) -> (usize, BookScore, u32) {
-    engine.clear();
+/// The search result for one position: best move, score and depth.
+type Found = (usize, BookScore, u32);
+
+fn search_one(engine: &mut Engine, b: &Board, cfg: &GrowConfig) -> Found {
     let info = engine.search(
         b,
         Limits {
@@ -348,59 +370,165 @@ fn search_one(engine: &mut Engine, b: &Board, cfg: &GrowConfig) -> (usize, BookS
     )
 }
 
-/// Search every position in `todo` that the state lacks, in parallel.
-fn search_all(state: &mut Book, todo: Vec<Board>, cfg: &GrowConfig) -> usize {
-    let mut seen = HashSet::new();
-    let todo: Vec<Board> = todo
-        .into_iter()
-        .filter(|b| state.entry(b).is_none() && seen.insert(canonical_key(b).0))
-        .collect();
-    if todo.is_empty() {
-        return 0;
-    }
-    let next = AtomicUsize::new(0);
-    let (tx, rx) = mpsc::channel();
-    let threads = cfg.threads.max(1).min(todo.len());
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            let tx = tx.clone();
-            let todo = &todo;
-            let next = &next;
-            s.spawn(move || {
+/// Search one group of positions (the children of one expanded position):
+/// with `share_hash`, one after another in one hash table, cleared first;
+/// otherwise each in a cleared table.
+fn search_group(engine: &mut Engine, group: &[Board], cfg: &GrowConfig) -> Vec<Found> {
+    engine.clear();
+    group
+        .iter()
+        .map(|b| {
+            if !cfg.share_hash {
+                engine.clear();
+            }
+            search_one(engine, b, cfg)
+        })
+        .collect()
+}
+
+/// One unit of work for the pool: a group of positions in a batch.
+struct Task {
+    batch: usize,
+    index: usize,
+    group: Vec<Board>,
+}
+
+/// Groups of positions the state lacks, one group per expanded position,
+/// leaving out positions already searched, queued or in an earlier group.
+fn new_groups(state: &Book, parents: &[Board], queued: &mut HashSet<u64>) -> Vec<Vec<Board>> {
+    parents
+        .iter()
+        .map(|p| {
+            book_children(p)
+                .into_iter()
+                .map(|(_, c)| c)
+                .filter(|c| state.entry(c).is_none() && queued.insert(canonical_key(c).0))
+                .collect::<Vec<Board>>()
+        })
+        .filter(|g| !g.is_empty())
+        .collect()
+}
+
+/// A pool of search threads, fed groups and answering with their results.
+struct Pool<'a> {
+    tasks: mpsc::Sender<Task>,
+    results: mpsc::Receiver<(usize, usize, Vec<Found>)>,
+    _stop: std::marker::PhantomData<&'a AtomicBool>,
+}
+
+impl<'a> Pool<'a> {
+    fn start<'s>(
+        scope: &'s std::thread::Scope<'s, '_>,
+        cfg: &'s GrowConfig,
+        stop: &'a AtomicBool,
+    ) -> Pool<'a>
+    where
+        'a: 's,
+    {
+        let (task_tx, task_rx) = mpsc::channel::<Task>();
+        let (res_tx, res_rx) = mpsc::channel();
+        let task_rx = std::sync::Arc::new(Mutex::new(task_rx));
+        for _ in 0..cfg.threads.max(1) {
+            let task_rx = std::sync::Arc::clone(&task_rx);
+            let res_tx = res_tx.clone();
+            scope.spawn(move || {
                 let mut engine = Engine::new(cfg.geo, EvalWeights::tuned(cfg.geo), cfg.hash_mb);
                 loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= todo.len() {
-                        break;
+                    let task = match task_rx.lock().unwrap().recv() {
+                        Ok(t) => t,
+                        Err(_) => break,
+                    };
+                    if stop.load(Ordering::Relaxed) {
+                        continue;
                     }
-                    let r = search_one(&mut engine, &todo[i], cfg);
-                    if tx.send((i, r)).is_err() {
+                    let found = search_group(&mut engine, &task.group, cfg);
+                    if res_tx.send((task.batch, task.index, found)).is_err() {
                         break;
                     }
                 }
             });
         }
-        drop(tx);
-        for (i, (col, score, depth)) in rx {
-            state.insert(&todo[i], col, score, depth, false);
+        Pool {
+            tasks: task_tx,
+            results: res_rx,
+            _stop: std::marker::PhantomData,
         }
-    });
-    todo.len()
+    }
 }
 
-/// Grow the state book for one board size. `checkpoint` is called after each
-/// batch (to save the state), `log` with progress lines.
+/// A batch of expansions in flight.
+struct Batch {
+    id: usize,
+    /// The expanded positions (keys and reach costs).
+    picks: Vec<(f64, u64)>,
+    groups: Vec<Vec<Board>>,
+    found: Vec<Option<Vec<Found>>>,
+    left: usize,
+}
+
+/// Search every position in `todo` that the state lacks, on the pool's
+/// threads, grouped by parent, and wait for all of them.
+fn search_all(state: &mut Book, parents: &[Board], cfg: &GrowConfig) -> usize {
+    let mut queued = HashSet::new();
+    let groups = new_groups(state, parents, &mut queued);
+    if groups.is_empty() {
+        return 0;
+    }
+    let stop = AtomicBool::new(false);
+    let mut found: Vec<Option<Vec<Found>>> = vec![None; groups.len()];
+    std::thread::scope(|s| {
+        let pool = Pool::start(s, cfg, &stop);
+        for (index, g) in groups.iter().enumerate() {
+            pool.tasks
+                .send(Task {
+                    batch: 0,
+                    index,
+                    group: g.clone(),
+                })
+                .unwrap();
+        }
+        for _ in 0..groups.len() {
+            let (_, i, f) = pool.results.recv().unwrap();
+            found[i] = Some(f);
+        }
+        drop(pool);
+    });
+    insert_found(state, &groups, found)
+}
+
+fn insert_found(state: &mut Book, groups: &[Vec<Board>], found: Vec<Option<Vec<Found>>>) -> usize {
+    let mut n = 0;
+    for (g, f) in groups.iter().zip(found) {
+        for (b, (col, score, depth)) in g.iter().zip(f.expect("every group searched")) {
+            state.insert(b, col, score, depth, false);
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Grow the state book for one board size. `pending` holds the positions
+/// that were being expanded when an earlier run stopped (empty to start
+/// afresh), and on return those of this run. `checkpoint` is called after
+/// each batch with the state and the pending positions (to save both), `log`
+/// with progress lines.
 pub fn grow(
     state: &mut Book,
+    pending: &mut Vec<u64>,
     cfg: &GrowConfig,
-    checkpoint: &mut dyn FnMut(&Book),
+    checkpoint: &mut dyn FnMut(&Book, &[u64]),
     log: &mut dyn FnMut(String),
 ) -> GrowStats {
     let mut stats = GrowStats::default();
     let start = Instant::now();
     let geo = cfg.geo;
     if state.entry(&Board::new(geo)).is_none() {
-        stats.searched += search_all(state, vec![Board::new(geo)], cfg);
+        let mut engine = Engine::new(geo, EvalWeights::tuned(geo), cfg.hash_mb);
+        let b = Board::new(geo);
+        engine.clear();
+        let (col, score, depth) = search_one(&mut engine, &b, cfg);
+        state.insert(&b, col, score, depth, false);
+        stats.searched += 1;
     }
     // 1. Every position up to `full`.
     loop {
@@ -409,65 +537,147 @@ pub fn grow(
         if todo.is_empty() {
             break;
         }
-        let kids: Vec<Board> = todo
-            .iter()
-            .flat_map(|b| book_children(b).into_iter().map(|(_, c)| c))
-            .collect();
+        let kids: usize = todo.iter().map(|b| book_children(b).len()).sum();
         log(format!(
-            "{geo}: expanding {} positions below ply {} ({} children)",
+            "{geo}: expanding {} positions below ply {} ({kids} children)",
             todo.len(),
             cfg.full,
-            kids.len()
         ));
         let t = Instant::now();
-        let n = search_all(state, kids, cfg);
+        let n = search_all(state, &todo, cfg);
         stats.searched += n;
         stats.expanded += todo.len();
-        checkpoint(state);
-        log(format!("  searched {n} in {:.0}s", t.elapsed().as_secs_f64()));
-    }
-    // 2. Best-first expansion.
-    while stats.searched < cfg.budget {
-        if cfg.seconds.is_some_and(|s| start.elapsed().as_secs_f64() >= s) {
-            log(format!("{geo}: time limit reached"));
-            break;
-        }
-        let tree = Tree::build(state, cfg);
-        let pick = tree.cheapest(cfg.batch, cfg);
-        if pick.is_empty() {
-            log(format!("{geo}: nothing left to expand"));
-            break;
-        }
-        let kids: Vec<Board> = pick
-            .iter()
-            .flat_map(|(_, k)| {
-                book_children(&tree.nodes[k].board)
-                    .into_iter()
-                    .map(|(_, c)| c)
-            })
-            .collect();
-        let t = Instant::now();
-        let n = search_all(state, kids, cfg);
-        stats.searched += n;
-        stats.expanded += pick.len();
-        stats.batches += 1;
-        checkpoint(state);
-        let plies: Vec<String> = pick
-            .iter()
-            .map(|(_, k)| tree.nodes[k].board.plies().to_string())
-            .collect();
+        checkpoint(state, &[]);
         log(format!(
-            "{geo} batch {}: cost {:.2}-{:.2}, plies {}, {n} searched in {:.0}s; {} this run, {} in state, {:.0}s",
-            stats.batches,
-            pick[0].0,
-            pick[pick.len() - 1].0,
-            plies.join(","),
-            t.elapsed().as_secs_f64(),
-            stats.searched,
-            state.section(geo).map_or(0, |s| s.entries.len()),
-            start.elapsed().as_secs_f64()
+            "  searched {n} in {:.0}s",
+            t.elapsed().as_secs_f64()
         ));
     }
+    // 2. Best-first expansion, two batches in flight: batch k + 2 is picked
+    //    when batch k has finished, from the tree as it then stands, leaving
+    //    out batch k + 1's positions.
+    if stats.searched >= cfg.budget
+        || cfg
+            .seconds
+            .is_some_and(|s| start.elapsed().as_secs_f64() >= s)
+    {
+        return stats;
+    }
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let pool = Pool::start(s, cfg, &stop);
+        let mut flight: VecDeque<Batch> = VecDeque::new();
+        let mut queued: HashSet<u64> = HashSet::new();
+        let mut next_id = 0usize;
+        let mut send = |state: &Book,
+                        tree: &Tree,
+                        picks: Vec<(f64, u64)>,
+                        flight: &mut VecDeque<Batch>,
+                        queued: &mut HashSet<u64>| {
+            let parents: Vec<Board> = picks.iter().map(|(_, k)| tree.nodes[k].board).collect();
+            let groups = new_groups(state, &parents, queued);
+            let id = next_id;
+            next_id += 1;
+            for (index, g) in groups.iter().enumerate() {
+                pool.tasks
+                    .send(Task {
+                        batch: id,
+                        index,
+                        group: g.clone(),
+                    })
+                    .unwrap();
+            }
+            flight.push_back(Batch {
+                id,
+                picks,
+                found: vec![None; groups.len()],
+                left: groups.len(),
+                groups,
+            });
+        };
+        // Start: the pending positions (or the cheapest), then the next ones.
+        let tree = Tree::build(state, cfg);
+        let first: Vec<(f64, u64)> = if pending.is_empty() {
+            tree.cheapest(cfg.batch, cfg, &HashSet::new())
+        } else {
+            pending
+                .iter()
+                .filter_map(|k| tree.nodes.get(k).map(|n| (n.reach, *k)))
+                .filter(|(_, k)| tree.expandable(&tree.nodes[k], cfg))
+                .collect()
+        };
+        if first.is_empty() {
+            log(format!("{geo}: nothing left to expand"));
+            pending.clear();
+            return;
+        }
+        let skip: HashSet<u64> = first.iter().map(|p| p.1).collect();
+        let second = tree.cheapest(cfg.batch, cfg, &skip);
+        send(state, &tree, first, &mut flight, &mut queued);
+        if !second.is_empty() {
+            send(state, &tree, second, &mut flight, &mut queued);
+        }
+        while let Some(front) = flight.front() {
+            let front_id = front.id;
+            // Wait for the oldest batch.
+            while flight.front().is_some_and(|b| b.left > 0) {
+                let (batch, index, found) = pool.results.recv().unwrap();
+                let b = flight
+                    .iter_mut()
+                    .find(|b| b.id == batch)
+                    .expect("result for a batch in flight");
+                b.found[index] = Some(found);
+                b.left -= 1;
+            }
+            let done = flight.pop_front().unwrap();
+            debug_assert_eq!(done.id, front_id);
+            let t_batch = start.elapsed().as_secs_f64();
+            let n = insert_found(state, &done.groups, done.found);
+            for g in &done.groups {
+                for b in g {
+                    queued.remove(&canonical_key(b).0);
+                }
+            }
+            stats.searched += n;
+            stats.expanded += done.picks.len();
+            stats.batches += 1;
+            *pending = flight
+                .iter()
+                .flat_map(|b| b.picks.iter().map(|p| p.1))
+                .collect();
+            checkpoint(state, pending);
+            log(format!(
+                "{geo} batch {}: cost {:.2}-{:.2}, {} expanded, {n} searched; {} this run, {} in state, {:.0}s",
+                stats.batches,
+                done.picks[0].0,
+                done.picks[done.picks.len() - 1].0,
+                done.picks.len(),
+                stats.searched,
+                state.section(geo).map_or(0, |s| s.entries.len()),
+                t_batch
+            ));
+            if stats.searched >= cfg.budget {
+                break;
+            }
+            if cfg
+                .seconds
+                .is_some_and(|s| start.elapsed().as_secs_f64() >= s)
+            {
+                log(format!("{geo}: time limit reached"));
+                break;
+            }
+            let tree = Tree::build(state, cfg);
+            let skip: HashSet<u64> = pending.iter().copied().collect();
+            let picks = tree.cheapest(cfg.batch, cfg, &skip);
+            if !picks.is_empty() {
+                send(state, &tree, picks, &mut flight, &mut queued);
+            } else if flight.is_empty() {
+                log(format!("{geo}: nothing left to expand"));
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        drop(pool);
+    });
     stats
 }
 
@@ -480,7 +690,11 @@ pub fn backed_up_book(state: &Book, cfg: &GrowConfig) -> Book {
         for k in keys {
             let n = &tree.nodes[k];
             let score = BookScore::from_search(n.value, n.board.plies(), false);
-            let score = if n.children.is_none() { n.leaf.score } else { score };
+            let score = if n.children.is_none() {
+                n.leaf.score
+            } else {
+                score
+            };
             out.insert(&n.board, n.best, score, n.depth, true);
         }
     }

@@ -30,6 +30,7 @@ USAGE:
                 [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
                 [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
                 [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
+                [--share-hash on|off]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]

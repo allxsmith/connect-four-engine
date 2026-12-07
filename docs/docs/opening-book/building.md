@@ -65,11 +65,43 @@ larger `--budget` or a `--minutes` limit:
 cargo build --release   # recompile so the binary carries the new book
 ```
 
-Growth is reproducible: each position gets a fixed-depth search with a
-cleared hash table, and the order of expansion depends only on the state, so
-the same budget gives the same book on any number of threads. Keep `--depth`,
-`--nodes` and `--hash` the same when growing an existing state, so old and new
-positions are searched alike.
+Every core stays busy. Two batches are always in flight: when a batch
+finishes, the batch after next is picked from the tree as it then stands
+(leaving out the positions of the batch still running), so threads that
+finish early start on the next batch instead of waiting for the slowest
+search of their own. The positions the running batch expands are written
+next to the state as `<state>.pending`, so a stopped build resumes exactly
+where it was and gives the same book as one that never stopped.
+
+The replies of one expanded position are searched one after another by the
+same thread, with one hash table that is cleared before the first of them
+(`--share-hash on`, the default). Siblings share most of their trees, so this
+takes fewer nodes than a cleared table for each reply (`--share-hash off`,
+how the book was grown before), and the later siblings see what the earlier
+ones found.
+
+Growth is reproducible: each group of replies gets fixed-depth searches
+starting from a cleared hash table, and the order of expansion depends only
+on the state and the pending list, so the same budget gives the same book on
+any number of threads. Keep `--depth`, `--nodes`, `--hash` and `--share-hash`
+the same when growing an existing state, so old and new positions are
+searched alike. The states in `engine/book/state/` were grown with
+`--share-hash off` and the search before late move reductions
+([#22](https://github.com/allxsmith/connect-four-engine/issues/22)).
+
+Timed on a copy of the 9x9 state, 4 threads, `--depth 13 --budget 600`:
+
+| Grower                                    | Positions | Time   | Positions a second |
+| ----------------------------------------- | --------- | ------ | ------------------ |
+| before (one batch at a time)              | 706       | 33.6 s | 21.0               |
+| two batches in flight, `--share-hash off` | 689       | 32.7 s | 21.1               |
+| two batches in flight, shared hash        | 695       | 28.5 s | 24.4 (16% more)    |
+
+On 4 threads the cores were already about 95% busy one batch at a time, so
+keeping two batches in flight gains little here; it matters more on a
+machine with more cores, where a batch's slowest searches leave more threads
+idle. The shared hash table is where the time goes: replies to one position
+take 10% to 20% fewer nodes (9x9 at depth 13 and 10x10 at depth 12).
 
 With the evaluation before #17, the 9x9 run took 2.5 hours on 4 cores (9,848 positions, 1,366 of them
 expanded, lines up to ply 8); 10x10 took 2 hours (7,674 positions).

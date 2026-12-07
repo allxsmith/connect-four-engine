@@ -14,6 +14,7 @@ use crate::book::Book;
 use crate::eval::{EvalWeights, Evaluator};
 use crate::time::Instant;
 use crate::tt::{Bound, TranspositionTable, NO_MOVE};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -105,6 +106,10 @@ pub struct SearchOptions {
     pub killers: bool,
     /// Two entries per hash table bucket (deepest and newest).
     pub two_way_hash: bool,
+    /// Search threads sharing one hash table (lazy SMP). The first thread's
+    /// result is played; the others fill the table, half of them one ply
+    /// deeper. Ignored in WebAssembly, which runs on one thread.
+    pub threads: u32,
 }
 
 impl SearchOptions {
@@ -118,11 +123,12 @@ impl SearchOptions {
             aspiration: 0,
             killers: false,
             two_way_hash: false,
+            threads: 1,
         }
     }
 
     /// `classic` or `default`, then any of `lmr`, `killers`, `two-way-hash`
-    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration` (numbers), as
+    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads` (numbers), as
     /// `name=value` after commas: `default,lmr=off`.
     pub fn parse(spec: &str) -> Result<SearchOptions, String> {
         let mut parts = spec.split(',').map(str::trim);
@@ -154,6 +160,7 @@ impl SearchOptions {
                 "aspiration" => o.aspiration = num()?.max(0) as i32,
                 "killers" => o.killers = on()?,
                 "two-way-hash" => o.two_way_hash = on()?,
+                "threads" => o.threads = num()?.clamp(1, 256) as u32,
                 _ => return Err(format!("unknown search option '{name}'")),
             }
         }
@@ -180,13 +187,14 @@ impl std::fmt::Display for SearchOptions {
         let on = |b: bool| if b { "on" } else { "off" };
         write!(
             f,
-            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={}",
+            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={}",
             on(self.lmr),
             self.lmr_depth,
             self.lmr_moves,
             self.aspiration,
             on(self.killers),
-            on(self.two_way_hash)
+            on(self.two_way_hash),
+            self.threads
         )
     }
 }
@@ -219,7 +227,7 @@ impl SearchInfo {
 }
 
 pub struct Engine {
-    tt: TranspositionTable,
+    tt: Arc<TranspositionTable>,
     eval: Evaluator,
     history: [[u32; MAX_COLS]; 2],
     /// Two killer moves per ply (absolute disc count), `NO_MOVE` when empty.
@@ -232,6 +240,16 @@ pub struct Engine {
     book: Option<Arc<Book>>,
     /// Print one line per completed iteration to stderr.
     pub verbose: bool,
+    /// Helper threads' engines for lazy SMP, sharing `tt` (none in WebAssembly).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    helpers: Vec<Engine>,
+    /// Set when a helper should stop (the main thread has finished).
+    abort: Option<Arc<AtomicBool>>,
+    /// Plies a helper searches beyond each iteration's depth.
+    depth_offset: u32,
+    /// False while threads share the table: the main thread starts the
+    /// search's age once, before the helpers start.
+    own_age: bool,
 }
 
 impl Engine {
@@ -243,7 +261,7 @@ impl Engine {
 
     fn bare(geo: Geometry, weights: EvalWeights, hash_mb: usize) -> Engine {
         Engine {
-            tt: TranspositionTable::new(hash_mb),
+            tt: Arc::new(TranspositionTable::new(hash_mb)),
             eval: Evaluator::new(geo, weights),
             history: [[0; MAX_COLS]; 2],
             killers: vec![[NO_MOVE; 2]; geo.cells() + 2],
@@ -254,6 +272,10 @@ impl Engine {
             node_limit: None,
             book: None,
             verbose: false,
+            helpers: vec![],
+            abort: None,
+            depth_offset: 0,
+            own_age: true,
         }
     }
 
@@ -326,9 +348,73 @@ impl Engine {
 
     /// Find the best move for the side to move.
     pub fn search(&mut self, board: &Board, limits: Limits) -> SearchInfo {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.options.threads > 1 && !board.is_over() {
+            return self.search_smp(board, limits);
+        }
+        self.search_thread(board, limits)
+    }
+
+    /// Lazy SMP: helper threads search the same position into the shared
+    /// table until the main thread, which keeps the limits, has finished.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn search_smp(&mut self, board: &Board, limits: Limits) -> SearchInfo {
+        self.ensure_geometry(board.geometry());
+        let helpers = self.options.threads as usize - 1;
+        let options = SearchOptions {
+            threads: 1,
+            ..self.options
+        };
+        let stale = self.helpers.len() != helpers
+            || self.helpers.iter().any(|h| {
+                !Arc::ptr_eq(&h.tt, &self.tt)
+                    || h.eval.geometry() != self.eval.geometry()
+                    || h.eval.weights != self.eval.weights
+                    || h.options != options
+            });
+        if stale {
+            self.helpers = (0..helpers)
+                .map(|i| {
+                    let mut h = Engine::bare(self.eval.geometry(), self.eval.weights, 1);
+                    h.tt = Arc::clone(&self.tt);
+                    h.options = options;
+                    h.depth_offset = (i as u32 + 1) & 1;
+                    h.own_age = false;
+                    h
+                })
+                .collect();
+        }
+        let abort = Arc::new(AtomicBool::new(false));
+        let mut helpers = std::mem::take(&mut self.helpers);
+        self.tt.new_search();
+        self.own_age = false;
+        let mut info = std::thread::scope(|s| {
+            for h in helpers.iter_mut() {
+                h.abort = Some(Arc::clone(&abort));
+                s.spawn(move || {
+                    h.search_thread(board, Limits::default());
+                });
+            }
+            let info = self.search_thread(board, limits);
+            abort.store(true, Relaxed);
+            info
+        });
+        self.own_age = true;
+        for h in helpers.iter_mut() {
+            info.nodes += h.nodes;
+            h.abort = None;
+        }
+        self.helpers = helpers;
+        info
+    }
+
+    /// The search on this thread alone.
+    fn search_thread(&mut self, board: &Board, limits: Limits) -> SearchInfo {
         let start = Instant::now();
         self.ensure_geometry(board.geometry());
-        self.tt.new_search();
+        if self.own_age {
+            self.tt.new_search();
+        }
         for side in self.history.iter_mut() {
             for h in side.iter_mut() {
                 *h /= 4;
@@ -378,6 +464,7 @@ impl Engine {
         info.best_move = Some(root_moves[0]);
 
         for depth in 1..=max_depth {
+            let depth = (depth + self.depth_offset).min(max_depth);
             let (score, mv, complete) = self.aspiration(board, depth, &mut root_moves, &info);
             if !complete {
                 // Keep the last full iteration, unless we had none.
@@ -538,6 +625,9 @@ impl Engine {
                 if self.nodes >= n {
                     self.stop = true;
                 }
+            }
+            if self.abort.as_ref().is_some_and(|a| a.load(Relaxed)) {
+                self.stop = true;
             }
         }
     }

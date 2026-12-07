@@ -3,6 +3,7 @@
 //! exactly what a change adds.
 
 use c4engine::board::{Board, Geometry};
+use c4engine::eval::EvalWeights;
 use c4engine::search::{Engine, Limits, SearchOptions};
 
 /// Positions on every BGA size, searched to a fixed depth.
@@ -88,4 +89,28 @@ fn option_specs_parse() {
         SearchOptions::parse(&round).unwrap(),
         SearchOptions::default()
     );
+}
+
+#[test]
+fn threads_option_parses_and_searches() {
+    let o = SearchOptions::parse("default,threads=3").unwrap();
+    assert_eq!(o.threads, 3);
+    assert_eq!(SearchOptions::parse(&o.to_string()).unwrap(), o);
+    assert_eq!(SearchOptions::default().threads, 1);
+    // Several threads still find a forced win and play legal moves, search
+    // after search, and the table stays shared with the helpers.
+    let geo = Geometry::parse("9x9").unwrap();
+    let mut e = Engine::new(geo, EvalWeights::tuned(geo), 16);
+    e.set_options(o);
+    let win = Board::from_moves(geo, &[3, 0, 4, 0, 5]).unwrap();
+    let mut b = win;
+    b.play(8);
+    let info = e.search(&b, Limits::depth(8));
+    assert!(info.score > 900_000, "a three in a row on an open row wins");
+    for moves in [vec![], vec![4, 4, 3], vec![4, 3, 5, 4, 4]] {
+        let b = Board::from_moves(geo, &moves).unwrap();
+        let info = e.search(&b, Limits::nodes(200_000));
+        assert!(b.can_play(info.best_move.unwrap()));
+        assert!(info.depth >= 4);
+    }
 }

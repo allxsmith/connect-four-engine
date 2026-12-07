@@ -68,6 +68,7 @@ search can be measured against the search without it in one binary:
 | `killers`      | off     | two killer moves per ply, ordered after threat-making moves            |
 | `aspiration`   | 0 (off) | a window of this many points around the last score, widened on failure |
 | `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest    |
+| `threads`      | 1       | search threads sharing one hash table (see below)                      |
 
 `classic` is the search before issue #22: every option off. A test checks
 that it searches exactly the same nodes and finds the same moves and scores
@@ -100,6 +101,44 @@ reductions start at the fourth move.
 A two-entry bucket helps only when the hash table fills up, which a 64 MB
 table rarely does at BGA's clock. Killers mostly repeat what the history
 heuristic already knows on boards with at most ten columns.
+
+## Several threads (lazy SMP)
+
+`threads=N` searches one position on N threads that share one hash table
+(`--search default,threads=4`). The first thread keeps the time or node
+limit and its move is played; the others search the same position on their
+own, half of them one ply deeper each iteration, and stop when the first
+thread finishes. They never talk to each other except through the table:
+whatever one thread stores, the others find. This is the "lazy SMP" scheme of
+chess engines, simple and hard to beat.
+
+Each table slot is two 64-bit words read and written with relaxed atomics,
+the entry and the key XORed with it, so threads share it without locks; a
+slot two threads wrote at once fails the key check and reads as empty
+(`engine/src/tt.rs`). On one thread the search is unchanged: the test that
+pins the `classic` search's node counts still passes.
+
+Four threads against one, swap rule, 0.1 seconds a move, games played one
+at a time so each side had the machine to itself:
+
+| Board | Four threads score | Wins, losses, draws | Elo         | SPRT [0, 10] |
+| ----- | ------------------ | ------------------- | ----------- | ------------ |
+| 9x9   | 62.5% of 376 games | 234, 140, 2         | +89 &pm; 36 | H1 (better)  |
+| 10x10 | 62.1% of 380 games | 236, 144, 0         | +86 &pm; 36 | H1           |
+
+`c4 bench --size 9x9 --time 2`, after six centre discs: one thread searched
+2.2 million nodes a second and reached depth 17; four threads 9.0 million a
+second and depth 18. Most of the gain is not the extra ply: the helpers fill
+the table with results the first thread would otherwise have to search.
+
+Threads help the command line (`c4 play`, `c4 analyze`, `c4 bench`) and
+anything else run natively. The [play page](/play) and the
+[BGA extension](../getting-started/bga-extension.md) run the engine as
+WebAssembly on one thread, where the option is ignored. Searches with
+several threads are not reproducible (which thread stores first changes from
+run to run), so book building and tuning stay on one thread a position and
+spread positions over the cores instead. With `--nodes`, the limit counts
+the first thread's nodes.
 
 ## Connect Four pruning
 
