@@ -60,8 +60,13 @@
     }
     update();
   });
-  document.dispatchEvent(new CustomEvent('c4bga:request'));
-  setInterval(update, 1000);
+  function refresh() {
+    // page.js answers synchronously with a c4bga:snapshot event, which runs
+    // update(); without page.js (no game on the page) nothing happens.
+    document.dispatchEvent(new CustomEvent('c4bga:request'));
+  }
+  refresh();
+  setInterval(refresh, 1000);
   let moTimer = null;
   new MutationObserver((records) => {
     const ours = records.every((r) => {
@@ -74,7 +79,9 @@
     });
     if (ours) return;
     clearTimeout(moTimer);
-    moTimer = setTimeout(update, 150);
+    // Ask page.js for a fresh snapshot rather than reading the board against
+    // an old one: a disc can land a moment before the game's state changes.
+    moTimer = setTimeout(refresh, 150);
   }).observe(document.documentElement, {
     subtree: true,
     childList: true,
@@ -185,6 +192,7 @@
 
     if (!g.analysis && s.active && s.stateName === 'confirmMove') {
       table.status = 'Confirm the move on BGA';
+      suggestion = null;
       if (
         table.mode === 'auto' &&
         played &&

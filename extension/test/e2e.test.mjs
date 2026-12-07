@@ -54,9 +54,18 @@ before(async () => {
   let [worker] = context.serviceWorkers();
   if (!worker) worker = await context.waitForEvent('serviceworker');
   extensionId = new URL(worker.url()).host;
-  // The options page opens itself on install; close it.
-  for (const p of context.pages())
-    if (p.url().startsWith('chrome-extension://')) await p.close();
+  // The options page opens itself on install: wait for it and close it, so
+  // it can't take over a tab a test is using.
+  for (let i = 0; i < 50; i++) {
+    const options = context
+      .pages()
+      .find((p) => p.url().startsWith('chrome-extension://'));
+    if (options) {
+      await options.close();
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
 });
 
 after(async () => {
@@ -91,11 +100,21 @@ async function discCount(page) {
 }
 
 async function untilGameEnds(page, ms = 150_000) {
-  await page.waitForFunction(
-    () => window.gameui.gamedatas.gamestate.name === 'gameEnd',
-    null,
-    { timeout: ms }
-  );
+  try {
+    await page.waitForFunction(
+      () => window.gameui.gamedatas.gamestate.name === 'gameEnd',
+      null,
+      { timeout: ms }
+    );
+  } catch (err) {
+    // Say where it stuck: the mock's state and log, and the badge.
+    const where = await page.evaluate(() => ({
+      state: window.gameui.gamedatas.gamestate,
+      log: window.mockLog,
+      badge: document.getElementById('c4bga-badge')?.textContent,
+    }));
+    throw new Error(`${err.message}\n${JSON.stringify(where)}`);
+  }
   return page.evaluate(() => ({
     winner: window.mockWinner,
     log: window.mockLog,
