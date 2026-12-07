@@ -86,7 +86,10 @@ The bitboards are 128-bit numbers, which WebAssembly handles as pairs of 64-bit
 ones. The page searches on one thread. The engine has a search on several
 threads ([Several threads](../how-it-works/search.md#several-threads-lazy-smp)),
 but only natively: in the browser it would need `SharedArrayBuffer`, which
-needs extra response headers on the whole site.
+needs extra response headers on the whole site. The endgame solver
+([The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play))
+runs in the browser too, with a 16 MB table instead of 64 MB, and the engine's
+answer names the result it proved (`"proven": "win"`, `"draw"` or `"loss"`).
 
 ## Building it yourself
 

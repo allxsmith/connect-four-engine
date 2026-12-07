@@ -56,8 +56,9 @@ The engine spreads the bank over the moves it expects to play.
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default),
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
-  lmr-moves, aspiration, killers, two-way-hash; classic is the search before
-  late move reductions, killers and two-way hash buckets).
+  lmr-moves, aspiration, killers, two-way-hash, threads, endgame=auto|off|N;
+  classic is the search before late move reductions, killers, two-way hash
+  buckets and the endgame solver).
   In a match, --a-book, --b-book, --a-search and --b-search set each side's.
 
 Matches use every core unless --threads says otherwise, and play the same
@@ -380,7 +381,11 @@ fn cmd_analyze(args: &Args) -> Result<(), String> {
             .map(|c| (c + 1).to_string())
             .unwrap_or("-".into()),
         describe_score(info.score, board.plies()),
-        if info.solved { " (solved)" } else { "" },
+        match (info.solved, info.proven) {
+            (true, _) => " (solved)".to_string(),
+            (false, Some(v)) => format!(" (endgame solver: {})", v.name()),
+            (false, None) => String::new(),
+        },
         info.depth,
         info.nodes,
         info.nps(),

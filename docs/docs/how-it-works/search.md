@@ -60,15 +60,16 @@ Search features can be switched on and off (`SearchOptions` in
 `engine/src/search.rs`, `--search` on the command line), so a change to the
 search can be measured against the search without it in one binary:
 
-| Option         | Default | What it does                                                           |
-| -------------- | ------- | ---------------------------------------------------------------------- |
-| `lmr`          | on      | late move reductions                                                   |
-| `lmr-moves`    | 3       | moves before this place in the list are never reduced                  |
-| `lmr-depth`    | 3       | depth left from which a move can be reduced                            |
-| `killers`      | off     | two killer moves per ply, ordered after threat-making moves            |
-| `aspiration`   | 0 (off) | a window of this many points around the last score, widened on failure |
-| `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest    |
-| `threads`      | 1       | search threads sharing one hash table (see below)                      |
+| Option         | Default | What it does                                                                                                          |
+| -------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
+| `lmr`          | on      | late move reductions                                                                                                  |
+| `lmr-moves`    | 3       | moves before this place in the list are never reduced                                                                 |
+| `lmr-depth`    | 3       | depth left from which a move can be reduced                                                                           |
+| `killers`      | off     | two killer moves per ply, ordered after threat-making moves                                                           |
+| `aspiration`   | 0 (off) | a window of this many points around the last score, widened on failure                                                |
+| `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest                                                   |
+| `threads`      | 1       | search threads sharing one hash table (see below)                                                                     |
+| `endgame`      | auto    | prove the position first with this many empty cells or fewer: a number, `auto` (each size's own) or `off` (see below) |
 
 `classic` is the search before issue #22: every option off. A test checks
 that it searches exactly the same nodes and finds the same moves and scores
@@ -165,6 +166,67 @@ drawn or lost, which the opening book uses for its proven entries.
 
 ```sh
 ./target/release/c4 analyze --size 6x7 --moves 444 --wdl
+```
+
+## The endgame solver in play
+
+Late in a game on the big boards, the evaluation can still talk the search
+out of a won or drawn ending: in self-play, the search alone at 100,000
+nodes a move (about 0.05 seconds) played a losing move in a few of every
+hundred 9x9 and 10x10 positions with 36 to 48 empty cells that the solver
+proved won or drawn.
+
+With `endgame` on, once few enough cells are empty the search first runs the
+win/draw/loss solver on half of the move's time or nodes:
+
+- **Won or drawn:** it also proves which moves keep that result, and the
+  search then chooses only among them (or plays the only one).
+- **Lost:** every move loses, so the search chooses freely, which picks the
+  slowest loss.
+- **Not proven in time:** the search runs as usual on the rest of the
+  budget. The solver's table (64 MB, 16 MB in the browser) keeps what it
+  proved, so the next move usually finishes.
+
+The thresholds come from how fast the solver proves self-play positions from
+an empty table on one core:
+
+| Board | Empty cells | Positions | Proven | Time, half of them | Time, nine in ten |
+| ----- | ----------- | --------- | ------ | ------------------ | ----------------- |
+| 9x9   | 32          | 26        | all    | 1 ms               | 15 ms             |
+| 9x9   | 36          | 28        | all    | 6 ms               | 0.09 s            |
+| 9x9   | 40          | 29        | all    | 0.07 s             | 0.9 s             |
+| 9x9   | 44          | 30        | 29     | 0.6 s              | 4.6 s             |
+| 10x10 | 40          | 26        | all    | 2 ms               | 0.06 s            |
+| 10x10 | 44          | 26        | all    | 0.04 s             | 0.9 s             |
+| 10x10 | 48          | 26        | 25     | 0.5 s              | 4.4 s             |
+
+So nine in ten proofs at the threshold take under a second. `auto` (the
+default) switches on at 44 empty cells on 10x10 and 36 on every other size,
+which on 6x7 means from the seventh move. `c4 analyze` names
+the proven result (`(endgame solver: win)`), and the browser engine reports
+it as `proven`.
+
+Against the same engine with `endgame=off`, 0.1 seconds a move, swap rule,
+4,000 games each:
+
+| Board | Score with the solver | Elo      |
+| ----- | --------------------- | -------- |
+| 9x9   | 51.4%                 | +10 ± 11 |
+| 10x10 | 50.8%                 | +5 ± 11  |
+
+Neither match reached a decision on its own (both sizes together, 8,000
+games, come to about +8 ± 8). It is on by default anyway: it never changes a
+move unless it has proved that the move keeps a win or a draw, so its only
+cost is time, and at 0.1 seconds a move it has the least of it. On BGA's
+clocks the solver gets several times longer per move and proves positions
+earlier.
+
+`Engine::clear` empties the solver's table too, so book builds and matches
+with `--nodes` stay the same on any number of threads.
+
+```sh
+./target/release/c4 analyze --size 9x9 --search default,endgame=40 --time 1 \
+    --moves 8,3,9,9,1,4,5,5,4,4,6,7,4,5,5,7,8,7,7,5,3,5,3,5,5,6,6,6,3,3,6,7,7,3,1,4,4
 ```
 
 ## Speed and depth
