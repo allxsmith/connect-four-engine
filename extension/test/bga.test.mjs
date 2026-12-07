@@ -1,0 +1,258 @@
+// Unit tests for the page-reading logic (src/bga.js) and, when it has been
+// built, the engine itself (engine/c4web.wasm): node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { C4BGA, squaresAfter } from './helpers.mjs';
+import { loadEngine } from '../src/engine.js';
+
+const fixture = JSON.parse(
+  await readFile(new URL('./fixtures/replay-859387451.json', import.meta.url))
+);
+const wasmPath = new URL('../engine/c4web.wasm', import.meta.url);
+
+test('table option labels', () => {
+  assert.equal(C4BGA.parseRule('None'), 'none');
+  assert.equal(C4BGA.parseRule('Pie rule'), 'pie');
+  assert.equal(C4BGA.parseRule('Swap rule (after 3 discs)'), 'swap');
+  assert.equal(C4BGA.parseRule('Something new'), null);
+  assert.deepEqual(C4BGA.parseSize('6x7'), { rows: 6, cols: 7 });
+  assert.deepEqual(C4BGA.parseSize('10 x 10'), { rows: 10, cols: 10 });
+  assert.equal(C4BGA.parseGameMode('Normal mode'), 'rated');
+  assert.equal(C4BGA.parseGameMode('Training mode'), 'training');
+  assert.equal(C4BGA.parseGameMode('Arena mode'), 'arena');
+  assert.equal(C4BGA.parseGameMode(''), 'unknown');
+  assert.equal(C4BGA.parseIncrement(fixture.speedLabel), 7);
+  assert.equal(C4BGA.parseIncrement('+0:30 per turn'), 30);
+  assert.equal(C4BGA.parseIncrement('Turn-based'), null);
+});
+
+test('clock text', () => {
+  assert.equal(C4BGA.parseClock('1:21'), 81);
+  assert.equal(C4BGA.parseClock('12:05'), 725);
+  assert.equal(C4BGA.parseClock('1:02:03'), 3723);
+  assert.equal(C4BGA.parseClock('-0:05'), 0);
+  assert.equal(C4BGA.parseClock('--:--'), null);
+  assert.equal(C4BGA.clockArg(81, 7), '81+7');
+  assert.equal(C4BGA.clockArg(null, 7), null);
+});
+
+test('the recorded replay reads back move for move', () => {
+  for (let n = 0; n <= fixture.drops.length; n++) {
+    const drops = fixture.drops.slice(0, n);
+    const pos = C4BGA.position({
+      squares: squaresAfter(6, 7, drops),
+      stateName: 'playerTurn',
+      rule: 'none',
+      sizeLabel: fixture.sizeLabel,
+    });
+    assert.ifError(pos.error);
+    assert.equal(pos.plies, n);
+    // Any legal order is fine; it must give the same board.
+    const replayed = squaresAfter(6, 7, pos.actions.map(Number));
+    assert.deepEqual(
+      replayed.map((s) => s.color),
+      squaresAfter(6, 7, drops).map((s) => s.color),
+      `after ${n} discs`
+    );
+    assert.equal(pos.toMove, n % 2 === 0 ? 'ff0000' : 'ffff00');
+  }
+});
+
+test('colours swapped by BGA still read as first and second mover', () => {
+  // Yellow dropped first (a switch recoloured the players).
+  const drops = [4, 4, 3, 5, 2];
+  const pos = C4BGA.position({
+    squares: squaresAfter(6, 7, drops, (i) =>
+      i % 2 === 0 ? 'ffff00' : 'ff0000'
+    ),
+    stateName: 'playerTurn',
+    rule: 'none',
+    sizeLabel: '6x7',
+  });
+  assert.ifError(pos.error);
+  assert.equal(pos.first, 'ffff00');
+  assert.equal(pos.toMove, 'ff0000');
+  // An even count needs the last-move mark.
+  const even = C4BGA.position({
+    squares: squaresAfter(6, 7, [4, 4, 3, 5], (i) =>
+      i % 2 === 0 ? 'ffff00' : 'ff0000'
+    ),
+    stateName: 'playerTurn',
+    rule: 'none',
+    sizeLabel: '6x7',
+  });
+  assert.equal(even.first, 'ffff00');
+  assert.equal(even.toMove, 'ffff00');
+});
+
+test('swap and pie decisions', () => {
+  const big = (drops, stateName, rule) =>
+    C4BGA.position({
+      squares: squaresAfter(9, 9, drops),
+      stateName,
+      rule,
+      sizeLabel: '9x9',
+    });
+  // Swap rule: the decision after three discs.
+  let pos = big([5, 5, 4], 'playerTurnOrSwap', 'swap');
+  assert.ifError(pos.error);
+  assert.equal(pos.decision, true);
+  assert.deepEqual(pos.actions, ['5', '5', '4']);
+  // Swapped: three discs, and a plain turn.
+  pos = big([5, 5, 4], 'playerTurn', 'swap');
+  assert.deepEqual(pos.actions, ['5', '5', '4', 'swap']);
+  // Past the decision either way.
+  pos = big([5, 5, 4, 6], 'playerTurn', 'swap');
+  assert.deepEqual(pos.actions, ['5', '5', '4', 'keep', '6']);
+  // Pie: after one disc.
+  pos = big([5], 'playerTurnOrSwap', 'pie');
+  assert.equal(pos.decision, true);
+  assert.deepEqual(
+    C4BGA.position({
+      squares: squaresAfter(9, 9, [5]),
+      stateName: 'playerTurn',
+      rule: 'pie',
+      sizeLabel: '9x9',
+    }).actions,
+    ['5', 'swap']
+  );
+  // BGA asking at the wrong moment is a rule mismatch, not a guess.
+  assert.match(big([5, 5], 'playerTurnOrSwap', 'swap').error, /decision/);
+  assert.match(big([5], 'playerTurnOrSwap', 'none').error, /opening rule/);
+});
+
+test('misread boards are refused', () => {
+  const squares = squaresAfter(6, 7, [4, 4, 4]);
+  // A floating disc.
+  const floating = squares.map((s) =>
+    s.x === 1 && s.y === 3 ? { ...s, color: 'ff0000' } : s
+  );
+  assert.match(
+    C4BGA.position({
+      squares: floating,
+      stateName: 'playerTurn',
+      rule: 'none',
+      sizeLabel: '6x7',
+    }).error,
+    /floats/
+  );
+  // Too many of one colour.
+  const lopsided = squaresAfter(6, 7, [1, 2, 3], () => 'ff0000');
+  assert.match(
+    C4BGA.position({
+      squares: lopsided,
+      stateName: 'playerTurn',
+      rule: 'none',
+      sizeLabel: '6x7',
+    }).error,
+    /add up/
+  );
+  // Size disagrees with the table options.
+  assert.match(
+    C4BGA.position({
+      squares,
+      stateName: 'playerTurn',
+      rule: 'none',
+      sizeLabel: '9x9',
+    }).error,
+    /table says/
+  );
+  assert.match(
+    C4BGA.position({
+      squares,
+      stateName: 'playerTurn',
+      rule: null,
+      sizeLabel: '6x7',
+    }).error,
+    /rule/
+  );
+  assert.match(C4BGA.position({ squares: [] }).error, /no board/);
+});
+
+test('landing squares', () => {
+  const pos = C4BGA.position({
+    squares: squaresAfter(6, 7, [4, 4]),
+    stateName: 'playerTurn',
+    rule: 'none',
+    sizeLabel: '6x7',
+  });
+  assert.deepEqual(C4BGA.landingSquare(pos, 3), { x: 4, y: 4 });
+  assert.deepEqual(C4BGA.landingSquare(pos, 0), { x: 1, y: 6 });
+  const full = C4BGA.position({
+    squares: squaresAfter(6, 7, [1, 1, 1, 1, 1, 1]),
+    stateName: 'playerTurn',
+    rule: 'none',
+    sizeLabel: '6x7',
+  });
+  assert.equal(C4BGA.landingSquare(full, 0), null);
+});
+
+test(
+  'engine: the replay ends in a win for the second seat',
+  { skip: !existsSync(wasmPath) && 'engine/c4web.wasm not built (pnpm build)' },
+  async () => {
+    const engine = await loadEngine(await readFile(wasmPath));
+    const pos = C4BGA.position({
+      squares: squaresAfter(6, 7, fixture.drops),
+      stateName: 'gameEnd',
+      rule: 'none',
+      sizeLabel: '6x7',
+    });
+    const state = engine.run(
+      `state ${pos.size} ${pos.rule} ${pos.actions.join(' ')}`
+    );
+    assert.equal(state.ok, true, state.error);
+    assert.equal(state.outcome.winner, fixture.winner);
+    assert.equal(state.outcome.color, 'yellow');
+  }
+);
+
+test(
+  'engine: answers each position of the replay with a legal move',
+  { skip: !existsSync(wasmPath) && 'engine/c4web.wasm not built' },
+  async () => {
+    const engine = await loadEngine(await readFile(wasmPath));
+    for (const n of [0, 1, 10, 20, 37]) {
+      const pos = C4BGA.position({
+        squares: squaresAfter(6, 7, fixture.drops.slice(0, n)),
+        stateName: 'playerTurn',
+        rule: 'none',
+        sizeLabel: '6x7',
+      });
+      const state = engine.run(
+        `state ${pos.size} ${pos.rule} ${pos.actions.join(' ')}`
+      );
+      const out = engine.run(
+        `clock ${pos.size} ${pos.rule} ${C4BGA.clockArg(20, 7)} ${pos.actions.join(' ')}`
+      );
+      assert.equal(out.ok, true, out.error);
+      assert.ok(state.legal.includes(out.action), `${out.action} after ${n}`);
+      assert.ok(out.budgetMs <= 27000);
+    }
+  }
+);
+
+test(
+  'engine: makes the swap decision and plays on after keep',
+  { skip: !existsSync(wasmPath) && 'engine/c4web.wasm not built' },
+  async () => {
+    const engine = await loadEngine(await readFile(wasmPath));
+    const pos = C4BGA.position({
+      squares: squaresAfter(9, 9, [5, 5, 4]),
+      stateName: 'playerTurnOrSwap',
+      rule: 'swap',
+      sizeLabel: '9x9',
+    });
+    const out = engine.run(
+      `clock ${pos.size} ${pos.rule} 30+5 ${pos.actions.join(' ')}`
+    );
+    assert.equal(out.ok, true, out.error);
+    assert.ok(['swap', 'keep'].includes(out.action));
+    const after = engine.run(
+      `clock ${pos.size} ${pos.rule} 30+5 ${pos.actions.join(' ')} keep`
+    );
+    assert.match(after.action, /^\d+$/);
+  }
+);

@@ -22,8 +22,14 @@ pnpm install --frozen-lockfile
 pnpm gen:cli:check      # the CLI usage page matches engine/src/main.rs
 pnpm format:check
 pnpm build              # strict: broken links fail the build
+
+# When extension/ changes
+pnpm --filter extension build     # engine to WebAssembly, then extension/dist/
+pnpm --filter extension test      # unit tests
+pnpm --filter extension test:e2e  # browser tests (pnpm --filter extension exec playwright install chromium)
 ```
 
 CI runs the same checks: the Rust job when `engine/`, `web/` or `Cargo.*`
 change, the docs job when `docs/`, the engine, `web/` or the pnpm files
-change (the site builds the engine for its play page).
+change (the site builds the engine for its play page), and the extension job
+when `extension/`, the engine, `web/` or the pnpm files change.

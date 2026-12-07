@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Connect Four engine helper for BGA</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Connect Four engine helper</h1>
+      <p class="warning">
+        <strong>Friendly games only.</strong> Board Game Arena's terms forbid
+        automated play and outside help in games. Use this only in unrated
+        (Training mode) games with people who know you're using it, never in
+        rated games or against strangers. Any risk to your BGA account is yours.
+      </p>
+
+      <h2>At each table</h2>
+      <p>
+        The helper starts off at every table. It shows a badge on the page, and
+        you switch it on for that one game. It never switches on at rated or
+        Arena tables.
+      </p>
+      <label class="row">
+        <span>When I switch it on, start in</span>
+        <select id="startMode">
+          <option value="suggest">Suggest: show the move, I play it</option>
+          <option value="confirm">
+            Confirm: show the move and a "Play it" button
+          </option>
+        </select>
+      </label>
+
+      <h2>Auto-play</h2>
+      <label class="row check">
+        <input type="checkbox" id="allowAuto" />
+        <span>
+          Let me pick <strong>Auto</strong> at a table, where the helper plays
+          its own moves. Even with this on, Auto is chosen by hand at each
+          table, and the badge shows AUTO-PLAY ON with a Stop button the whole
+          game.
+        </span>
+      </label>
+
+      <h2>Engine</h2>
+      <label class="row">
+        <span
+          >Seconds per move when the page shows no clock (turn-based games,
+          replays)</span
+        >
+        <input type="number" id="thinkSeconds" min="0.2" max="60" step="0.1" />
+      </label>
+      <label class="row">
+        <span>Opening rule, when the table's own setting can't be read</span>
+        <select id="ruleOverride">
+          <option value="">Read it from the table</option>
+          <option value="none">None</option>
+          <option value="pie">Pie rule (switch after 1 disc)</option>
+          <option value="swap">Swap rule (switch after 3 discs)</option>
+        </select>
+      </label>
+
+      <h2>Game logs</h2>
+      <label class="row check">
+        <input type="checkbox" id="keepLogs" />
+        <span
+          >Keep a log of each game the helper was on in (kept on this computer
+          only)</span
+        >
+      </label>
+      <p id="logCount" class="muted"></p>
+      <p>
+        <button type="button" id="download">Download logs</button>
+        <button type="button" id="clear">Delete logs</button>
+      </p>
+      <p id="saved" class="muted" role="status"></p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

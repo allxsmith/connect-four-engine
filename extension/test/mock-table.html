@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mock BGA Connect Four table</title>
+    <!--
+      A stand-in for Board Game Arena's Connect Four table, for the
+      extension's browser tests. It copies the parts of BGA's page that the
+      extension reads (square_X_Y squares with disc.disccolor_RRGGBB discs,
+      the lastMove mark, window.gameui, bgaGameData.tableOptions, the
+      timeToThink clock and the #generalactions buttons), and plays the
+      opponent with a fixed, simple rule. It is never BGA's own code.
+
+      Query: size=9x9 rule=none|pie|swap mode=Training|Normal|Arena seat=1|2
+      confirm=0|1 swapStyle=players|discs archive=0|1 spectator=0|1
+    -->
+    <style>
+      body {
+        font-family: sans-serif;
+      }
+      #board {
+        display: grid;
+        gap: 2px;
+        background: #1f4fa3;
+        padding: 4px;
+        width: max-content;
+      }
+      .square {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: #fff;
+        cursor: pointer;
+        display: flex;
+      }
+      .disc {
+        flex: 1;
+        border-radius: 50%;
+      }
+      .disccolor_ff0000 {
+        background: #e02020;
+      }
+      .disccolor_ffff00 {
+        background: #f5d000;
+      }
+      .lastMove {
+        box-shadow: 0 0 0 3px #000 inset;
+      }
+      #generalactions a {
+        display: inline-block;
+        padding: 4px 10px;
+        margin: 4px;
+        background: #4871b6;
+        color: #fff;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pagemaintitletext"></div>
+    <div id="generalactions"></div>
+    <div>
+      Clock: <span id="timeToThink_1" class="timeToThink">0:03</span> /
+      <span id="timeToThink_2" class="timeToThink">0:03</span>
+    </div>
+    <div id="game_play_area">
+      <div id="board"><div id="discs"></div></div>
+    </div>
+    <script>
+      (function () {
+        const q = new URLSearchParams(location.search);
+        const [rows, cols] = (q.get('size') || '6x7').split('x').map(Number);
+        const rule = q.get('rule') || 'none';
+        const modeLabel = (q.get('mode') || 'Training') + ' mode';
+        const me = String(q.get('seat') === '2' ? 2 : 1);
+        const confirmOn = q.get('confirm') === '1';
+        const swapStyle = q.get('swapStyle') || 'players';
+        const archive = q.get('archive') === '1';
+        const spectator = q.get('spectator') === '1';
+        const decisionAt = rule === 'pie' ? 1 : rule === 'swap' ? 3 : null;
+
+        // Player 1 moves first with red.
+        const players = {
+          1: { color: 'ff0000', name: 'Seat one' },
+          2: { color: 'ffff00', name: 'Seat two' },
+        };
+        const heights = Array(cols).fill(0);
+        let plies = 0;
+        let pending = null; // a disc waiting for confirmation
+        let toMove = '1'; // player id
+        let decided = false;
+        let turn = 0; // one opponent reply per turn
+        const log = (window.mockLog = []);
+
+        const board = document.getElementById('board');
+        board.className = `board${rows}${cols}`;
+        board.style.gridTemplateColumns = `repeat(${cols}, 40px)`;
+        for (let y = 1; y <= rows; y++) {
+          for (let x = 1; x <= cols; x++) {
+            const sq = document.createElement('div');
+            sq.className = 'square';
+            sq.id = `square_${x}_${y}`;
+            sq.addEventListener('click', () => onSquare(x));
+            board.appendChild(sq);
+          }
+        }
+
+        const state = { name: 'playerTurn', active_player: '1', args: {} };
+        window.gameui = {
+          game_name: 'connectfour',
+          player_id: spectator ? 99 : Number(me),
+          isSpectator: spectator,
+          gamedatas: { players, gamestate: state },
+          isCurrentPlayerActive: () =>
+            !spectator &&
+            !archive &&
+            state.active_player === me &&
+            state.name !== 'gameEnd',
+        };
+        window.g_archive_mode = archive;
+        const opt = (id, name, value, valueLabel) => ({
+          id,
+          name,
+          value,
+          valueLabel,
+        });
+        window.bgaGameData = {
+          tableId: q.get('table') || '424242',
+          gamename: 'connectfour',
+          isArchiveMode: archive,
+          isSpectator: spectator,
+          isRealTime: true,
+          tableOptions: {
+            100: opt(100, 'Board size', `${rows}${cols}`, `${rows}x${cols}`),
+            101: opt(
+              101,
+              'Opening rule',
+              rule,
+              { none: 'None', pie: 'Pie rule', swap: 'Swap rule' }[rule]
+            ),
+            200: opt(
+              200,
+              'Game speed',
+              10,
+              'Real-time • Fast (+<span class="reftime_format">0</span> per turn)'
+            ),
+            201: opt(201, 'Game mode', 0, modeLabel),
+          },
+        };
+
+        function square(x, y) {
+          return document.getElementById(`square_${x}_${y}`);
+        }
+        function colorOf(pid) {
+          return players[pid].color;
+        }
+        function other(pid) {
+          return pid === '1' ? '2' : '1';
+        }
+
+        function setState(name, active) {
+          turn++;
+          state.name = name;
+          state.active_player = active;
+          const buttons = document.getElementById('generalactions');
+          buttons.replaceChildren();
+          const title = document.getElementById('pagemaintitletext');
+          if (name === 'playerTurnOrSwap') {
+            title.textContent = 'must swap colors or choose a column';
+            if (active === me) addButton('swap_button', 'Swap colors', onSwap);
+          } else if (name === 'confirmMove') {
+            title.textContent = 'Please confirm your move';
+            addButton('confirm_button', 'Confirm', onConfirm);
+          } else if (name === 'gameEnd') {
+            title.textContent = 'End of game';
+          } else {
+            title.textContent = 'must choose a column';
+          }
+          const t = turn;
+          if (name !== 'gameEnd' && active !== me)
+            setTimeout(() => t === turn && opponent(), 150);
+        }
+
+        function addButton(id, text, fn) {
+          const a = document.createElement('a');
+          a.id = id;
+          a.textContent = text;
+          a.addEventListener('click', fn);
+          document.getElementById('generalactions').appendChild(a);
+        }
+
+        function onSquare(x) {
+          if (
+            state.active_player !== me ||
+            (state.name !== 'playerTurn' && state.name !== 'playerTurnOrSwap')
+          )
+            return;
+          drop(me, x);
+        }
+
+        function drop(pid, x) {
+          const h = heights[x - 1];
+          if (h >= rows) return log.push({ illegal: x });
+          heights[x - 1]++;
+          const y = rows - h;
+          for (const el of document.querySelectorAll('.lastMove'))
+            el.classList.remove('lastMove');
+          const disc = document.createElement('div');
+          disc.className = `disc disccolor_${colorOf(pid)}`;
+          disc.id = `disc_${x}${y}`;
+          square(x, y).appendChild(disc);
+          square(x, y).classList.add('lastMove');
+          plies++;
+          if (state.name === 'playerTurnOrSwap') decided = true;
+          log.push({ pid, x, plies });
+          if (pid === me && confirmOn) {
+            pending = { x, y };
+            setState('confirmMove', me);
+            return;
+          }
+          next(pid);
+        }
+
+        function onConfirm() {
+          if (state.name !== 'confirmMove') return;
+          pending = null;
+          log.push({ confirmed: true });
+          next(me);
+        }
+
+        function onSwap() {
+          if (state.name !== 'playerTurnOrSwap' || state.active_player !== me)
+            return;
+          decided = true;
+          log.push({ swap: me, style: swapStyle });
+          const decider = me;
+          if (swapStyle === 'discs') {
+            // Recolour every disc; players keep their colours.
+            for (const d of document.querySelectorAll('.disc')) {
+              d.className = d.className.includes('ff0000')
+                ? 'disc disccolor_ffff00'
+                : 'disc disccolor_ff0000';
+            }
+          } else {
+            // Players trade colours; discs stay.
+            const c = players[1].color;
+            players[1].color = players[2].color;
+            players[2].color = c;
+          }
+          // The decider takes the first mover's side, so the other plays next.
+          setState('playerTurn', other(decider));
+        }
+
+        function wins(x, y) {
+          const c = square(x, y).querySelector('.disc').className;
+          const at = (i, j) => {
+            const s =
+              i >= 1 && i <= cols && j >= 1 && j <= rows && square(i, j);
+            const d = s && s.querySelector('.disc');
+            return !!d && d.className === c;
+          };
+          for (const [dx, dy] of [
+            [1, 0],
+            [0, 1],
+            [1, 1],
+            [1, -1],
+          ]) {
+            let n = 1;
+            for (let k = 1; at(x + dx * k, y + dy * k); k++) n++;
+            for (let k = 1; at(x - dx * k, y - dy * k); k++) n++;
+            if (n >= 4) return true;
+          }
+          return false;
+        }
+
+        function next(pid) {
+          const last = document.querySelector('.lastMove');
+          const [, lx, ly] = /square_(\d+)_(\d+)/.exec(last.id).map(Number);
+          if (wins(lx, ly)) {
+            log.push({ winner: pid });
+            window.mockWinner = pid;
+            return setState('gameEnd', pid);
+          }
+          if (plies === rows * cols) {
+            window.mockWinner = 'draw';
+            return setState('gameEnd', pid);
+          }
+          const n = other(pid);
+          if (decisionAt !== null && plies === decisionAt && !decided)
+            setState('playerTurnOrSwap', n);
+          else setState('playerTurn', n);
+        }
+
+        // The opponent: always keeps, and drops in the first open column
+        // from the middle outwards.
+        function opponent() {
+          if (state.name === 'gameEnd' || state.active_player === me) return;
+          const mid = Math.ceil(cols / 2);
+          const order = [mid];
+          for (let d = 1; d < cols; d++) order.push(mid + d, mid - d);
+          const x = order
+            .filter((c) => c >= 1 && c <= cols)
+            .find((c) => heights[c - 1] < rows);
+          drop(state.active_player, x);
+        }
+
+        window.mock = {
+          floatDisc() {
+            const d = document.createElement('div');
+            d.className = 'disc disccolor_ff0000';
+            square(1, 1).appendChild(d);
+          },
+          state,
+          players,
+        };
+        setState('playerTurn', '1');
+      })();
+    </script>
+  </body>
+</html>

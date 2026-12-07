@@ -1,5 +1,6 @@
 packages:
   - docs
+  - extension
 
 # No dependency may run install or build scripts unless it is allowed here
 # with a reason. None needs one today.

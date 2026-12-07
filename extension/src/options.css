@@ -1,0 +1,53 @@
+body {
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: #102a43;
+  margin: 0;
+  background: #f5f7fa;
+}
+main {
+  max-width: 640px;
+  margin: 24px auto;
+  background: #fff;
+  padding: 20px 28px;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+h1 {
+  font-size: 22px;
+}
+h2 {
+  font-size: 16px;
+  margin-top: 24px;
+}
+.warning {
+  background: #fff3c4;
+  border-left: 4px solid #f0b429;
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+.row.check {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.row.check input {
+  margin-top: 4px;
+}
+.muted {
+  color: #52606d;
+  font-size: 13px;
+}
+button {
+  font: inherit;
+  padding: 4px 12px;
+}
