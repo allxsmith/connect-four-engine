@@ -7,6 +7,12 @@ When the search cannot reach the end of the game it scores the position with
 the evaluation (`engine/src/eval.rs`): a weighted sum of 16 features, each
 counted for Red minus Yellow.
 
+On 9x9 the engine plays with a small neural network instead
+([Neural evaluation](./neural-eval.md)), trained on the same self-play data
+and given the threat cells described here as part of its input. The weighted
+features remain the evaluation on every other size, 10x10 included, the one
+`--eval classic` chooses, and the one the tuning tools measure.
+
 ## Threats
 
 The features that matter most are **threat cells**: empty cells that would

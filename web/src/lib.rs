@@ -183,6 +183,8 @@ fn with_engine<T>(geo: Geometry, f: impl FnOnce(&mut Engine) -> T) -> T {
         let engine = slot.get_or_insert_with(|| {
             let mut e = Engine::new(geo, c4engine::EvalWeights::tuned(geo), HASH_MB);
             e.set_book(Some(Book::builtin()));
+            // The size's built-in network where it has one (9x9, 10x10).
+            e.set_eval(c4engine::search::EvalKind::Net);
             e
         });
         f(engine)

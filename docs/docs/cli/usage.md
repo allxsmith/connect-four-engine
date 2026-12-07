@@ -39,6 +39,8 @@ USAGE:
                 [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
   c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
                 [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
+  c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
+                [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
@@ -53,7 +55,9 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
   lmr-moves, aspiration, killers, two-way-hash, threads, endgame=auto|off|N;
   classic is the search before late move reductions, killers, two-way hash
-  buckets and the endgame solver).
+  buckets and the endgame solver),
+  --eval classic|net|PATH (the evaluation: weighted features, the size's
+  built-in network, or a network file from c4 tune net).
   In a match, --a-book, --b-book, --a-search and --b-search set each side's.
 
 Matches use every core unless --threads says otherwise, and play the same

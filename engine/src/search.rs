@@ -12,6 +12,7 @@
 use crate::board::{winning_cells, Board, Geometry, MAX_COLS};
 use crate::book::Book;
 use crate::eval::{EvalWeights, Evaluator};
+use crate::nnue::Net;
 use crate::solver::{Solver, Wdl};
 use crate::time::Instant;
 use crate::tt::{Bound, TranspositionTable, NO_MOVE};
@@ -302,6 +303,45 @@ pub struct Engine {
     solver: Option<Solver>,
     /// Root moves the main thread may choose from (set by the endgame solver).
     root_filter: Option<Vec<usize>>,
+    /// Which evaluation scores positions (see [`EvalKind`]).
+    eval_kind: EvalKind,
+}
+
+/// The evaluation an engine plays with.
+#[derive(Clone, Debug, Default)]
+pub enum EvalKind {
+    /// The weighted features of [`crate::eval`].
+    #[default]
+    Classic,
+    /// The board size's built-in network ([`crate::nnue::builtin`]), or the
+    /// classic evaluation on a size without one.
+    Net,
+    /// A network loaded from a file, for its own board size only.
+    NetFile(Arc<Net>),
+}
+
+impl EvalKind {
+    /// `classic`, `net` or a network file's path.
+    pub fn parse(spec: &str) -> Result<EvalKind, String> {
+        match spec {
+            "classic" => Ok(EvalKind::Classic),
+            "net" => Ok(EvalKind::Net),
+            path => {
+                let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                Ok(EvalKind::NetFile(Arc::new(
+                    Net::from_bytes(&raw).map_err(|e| format!("{path}: {e}"))?,
+                )))
+            }
+        }
+    }
+
+    fn net_for(&self, geo: Geometry) -> Option<Arc<Net>> {
+        match self {
+            EvalKind::Classic => None,
+            EvalKind::Net => crate::nnue::builtin(geo).map(|n| Arc::new(n.clone())),
+            EvalKind::NetFile(n) => (n.geo == geo).then(|| Arc::clone(n)),
+        }
+    }
 }
 
 impl Engine {
@@ -330,6 +370,7 @@ impl Engine {
             own_age: true,
             solver: None,
             root_filter: None,
+            eval_kind: EvalKind::Classic,
         }
     }
 
@@ -368,8 +409,22 @@ impl Engine {
     }
 
     pub fn set_weights(&mut self, w: EvalWeights) {
+        let net = self.eval.net().cloned();
         self.eval = Evaluator::new(self.eval.geometry(), w);
+        self.eval.set_net(net);
         self.clear();
+    }
+
+    /// Choose the evaluation: the weights or a network.
+    pub fn set_eval(&mut self, kind: EvalKind) {
+        self.eval.set_net(kind.net_for(self.eval.geometry()));
+        self.eval_kind = kind;
+        self.clear();
+    }
+
+    /// True when a network scores this engine's positions.
+    pub fn uses_net(&self) -> bool {
+        self.eval.net().is_some()
     }
 
     /// Forget everything learned in earlier searches.
@@ -392,6 +447,7 @@ impl Engine {
                 self.eval.weights
             };
             self.eval = Evaluator::new(geo, w);
+            self.eval.set_net(self.eval_kind.net_for(geo));
             self.killers = vec![[NO_MOVE; 2]; geo.cells() + 2];
             self.solver = None;
             self.clear();
@@ -493,12 +549,14 @@ impl Engine {
                 !Arc::ptr_eq(&h.tt, &self.tt)
                     || h.eval.geometry() != self.eval.geometry()
                     || h.eval.weights != self.eval.weights
+                    || h.eval.net().map(Arc::as_ptr) != self.eval.net().map(Arc::as_ptr)
                     || h.options != options
             });
         if stale {
             self.helpers = (0..helpers)
                 .map(|i| {
                     let mut h = Engine::bare(self.eval.geometry(), self.eval.weights, 1);
+                    h.eval.set_net(self.eval.net().cloned());
                     h.tt = Arc::clone(&self.tt);
                     h.options = options;
                     h.depth_offset = (i as u32 + 1) & 1;
