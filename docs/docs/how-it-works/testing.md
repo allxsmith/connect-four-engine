@@ -33,7 +33,9 @@ of them search or play full games. They cover:
 - matches: the same games and result on 1, 2, 3 and 4 threads, the same
   stopping point for the sequential test, and its bounds and verdicts;
 - the tuner: reproducible data on any number of threads, the data file
-  format, and the fit recovering known weights from synthetic results;
+  format (search scores kept, older files without them still loading),
+  blended targets and the score scale, and the fit recovering known weights
+  from synthetic results;
 - the time manager: clock parsing, budgets inside the bank, and clocked
   games finishing without losing on time;
 - the opening book: file format, mirror lookup, replacement rules, the engine

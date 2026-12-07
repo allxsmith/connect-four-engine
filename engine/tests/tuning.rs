@@ -189,6 +189,70 @@ fn generated_data_is_quiet_reproducible_and_survives_a_round_trip() {
     assert_eq!(tune::load(path, geo).unwrap(), a);
     assert!(tune::load(path, Geometry::new(9, 9).unwrap()).is_err());
     let _ = std::fs::remove_file(path);
+    // Every searched position keeps the search's score, for Red; only
+    // random exploring moves have none.
+    let scored = a.iter().filter(|s| s.score.is_some()).count();
+    assert!(scored * 10 >= a.len() * 9, "{scored} of {}", a.len());
+}
+
+#[test]
+fn older_data_files_still_load_without_scores() {
+    // A C4TUNE02 file: magic, rows, cols, count, then two u128 and a result.
+    let geo = Geometry::new(6, 7).unwrap();
+    let b = Board::from_moves(geo, &[3, 3, 2]).unwrap();
+    let mut raw = b"C4TUNE02".to_vec();
+    raw.extend_from_slice(&[6, 7]);
+    raw.extend_from_slice(&1u64.to_le_bytes());
+    raw.extend_from_slice(&b.stones(Color::Red).to_le_bytes());
+    raw.extend_from_slice(&b.stones(Color::Yellow).to_le_bytes());
+    raw.push(2);
+    let path = std::env::temp_dir().join("c4-tune-test-02.bin");
+    let path = path.to_str().unwrap();
+    std::fs::write(path, &raw).unwrap();
+    let s = tune::load(path, geo).unwrap();
+    assert_eq!(s.len(), 1);
+    assert_eq!((s[0].result, s[0].score), (2, None));
+    assert!(s[0].board(geo) == b);
+    raw.pop();
+    std::fs::write(path, &raw).unwrap();
+    assert!(tune::load(path, geo).is_err());
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn blended_targets_mix_the_result_and_the_search_score() {
+    let s = tune::Sample {
+        red: 0,
+        yellow: 0,
+        result: 0,
+        score: Some(500),
+    };
+    let k = 0.004;
+    let p = 1.0 / (1.0 + (-k * 500.0_f64).exp());
+    assert_eq!(s.blended_target(0.0, k), 0.0);
+    assert!((s.blended_target(1.0, k) - p).abs() < 1e-12);
+    assert!((s.blended_target(0.5, k) - p / 2.0).abs() < 1e-12);
+    // No score: the result alone.
+    let n = tune::Sample { score: None, ..s };
+    assert_eq!(n.blended_target(0.5, k), 0.0);
+    // The score scale fitted to the results is positive and puts a winning
+    // score above one half.
+    let mut rng = Rng::new(5);
+    let data: Vec<tune::Sample> = (0..4000)
+        .map(|_| {
+            let score = rng.below(2001) as i32 - 1000;
+            let p = 1.0 / (1.0 + (-0.003 * score as f64).exp());
+            let u = (rng.next_u64() % 1_000_000) as f64 / 1e6;
+            tune::Sample {
+                red: 0,
+                yellow: 0,
+                result: if u < p { 2 } else { 0 },
+                score: Some(score),
+            }
+        })
+        .collect();
+    let ks = tune::fit_score_k(&data);
+    assert!((ks - 0.003).abs() < 0.001, "{ks}");
 }
 
 #[test]

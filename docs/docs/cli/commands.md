@@ -122,12 +122,13 @@ Generate self-play data and fit the evaluation to it.
 
 ```sh
 ./target/release/c4 tune gen --size 9x9 --games 2000 --threads 4 --out d9x9.bin
-./target/release/c4 tune fit --size 9x9 --data d9x9.bin --start tuned
+./target/release/c4 tune fit --size 9x9 --data d9x9.bin --start tuned --lambda 0.5
 ./target/release/c4 tune spsa --size 9x9 --iterations 2000 --nodes 20000 --threads 4
 ```
 
-[Self-play tuning](../how-it-works/tuning.md) explains the method and every
-run so far.
+`--lambda 0.5` fits to half the game's result and half the search's own
+score for each position (the data files keep both). [Self-play
+tuning](../how-it-works/tuning.md) explains the method and every run so far.
 
 ## bench
 

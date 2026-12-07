@@ -29,10 +29,17 @@ weights are equal pairs.
 1. `c4 tune gen`: the engine plays itself from random openings (2 to 8 random
    discs), 30,000 nodes a move, with a 2% chance of a random safe move to
    widen the positions seen. Every quiet position (neither side can win at
-   once) is saved with its features and the final result. Each game has its
+   once) is saved with the final result and, when the engine searched it, the
+   search's score (`C4TUNE03`; older `C4TUNE02` files, without scores, still
+   load). Each game has its
    own random generator and the file lists games in order, so the same seed
    gives the same file on any number of threads.
 2. `c4 tune fit`: the expected result of a position is `sigmoid(k * eval)`.
+   With `--lambda`, the target is a blend of the game's result and the
+   search's own verdict: `(1 - lambda) * result + lambda * sigmoid(ks * score)`,
+   where `ks` is fitted so the search's scores best predict the results. A lost
+   game then no longer marks every one of its positions as lost, only as far
+   as the search agrees.
    The scale `k` is fitted for the starting weights and then held, and every
    weight is fitted with Adam on the mean squared error, keeping the weights
    with the best error on a held-out tenth of the data. Weights are rounded
@@ -118,6 +125,43 @@ c4 tune fit --size 9x9 --data d9x9_v2a.bin --start tuned            # tapered (a
 c4 tune spsa --size 9x9 --start "<tapered fit>" --iterations 6000 --pairs 2 --nodes 20000 --lr 0.15 --threads 4 --seed 31
 ```
 
+## Round 3: search-backed targets (issue #25)
+
+The next try ([#25](https://github.com/allxsmith/connect-four-engine/issues/25))
+asked whether more data with better targets, and features for more of the
+zugzwang theory, would move the evaluation again.
+
+1. **More data, with scores.** 40,000 9x9 games at 40,000 nodes a move
+   (1,767,648 positions, twice round 2's), each searched position keeping
+   the search's score: 1,732,577 of them have one.
+2. **Search-backed targets.** With half result and half search score
+   (`--lambda 0.5`), the fit's validation error falls from 0.0932 to 0.0901.
+   It is a lower error on an easier target, not a better one, so play decides.
+3. **A column race.** Two features were tried for the parity race: for each
+   column, whose threat on their own good row comes first from the bottom,
+   counted (`zug_col`), and a sign for when only one side decides any column
+   (`zug_win`). The fit gave them large weights (`zug_win` 775 in the
+   endgame).
+
+None of it played better than today's weights (swap, 0.1 seconds a move, no
+book):
+
+| Weights                                         | Board | Games | Score | Wins, losses, draws |
+| ----------------------------------------------- | ----- | ----- | ----- | ------------------- |
+| Texel fit, `--lambda 0.5`, with the column race | 9x9   | 838   | 49.5% | 410, 417, 11        |
+| SPSA on the zugzwang weights only (3,200 games) | 9x9   | 960   | 48.1% | 458, 494, 8         |
+
+So the weights stay as they are and the column race features were left out.
+This agrees with round 2: a linear evaluation of these features is about as
+good as it gets, and the data and the blended targets go on to train a small
+neural network ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)),
+which can learn combinations of features that no single weight can.
+
+```sh
+c4 tune gen --size 9x9 --games 40000 --nodes 40000 --threads 4 --seed 2501 --out d9_v3a.bin
+c4 tune fit --size 9x9 --data d9_v3a.bin --start tuned --lambda 0.5
+```
+
 ## What the round 1 fits say
 
 - **Threats dominate.** A free threat is worth about 250 to 350 (where a lone
@@ -161,8 +205,8 @@ but with books:
 
 ## Next
 
-- New features are where most of the gain is: more of the zugzwang theory
-  (claimeven and follow-up on odd-height boards) is the obvious place.
+- A small neural network evaluation
+  ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)), trained
+  on the round 3 positions and their search scores.
 - Longer SPSA runs at deeper searches could add a little more, at a few
   hours of games each.
-- The neural network stage can start from these positions as training data.
