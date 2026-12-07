@@ -408,7 +408,11 @@ impl Engine {
         }
 
         if depth == 0 && !single {
-            return self.eval.evaluate(b);
+            let mut threats = [my_threats, opp_threats];
+            if me.index() == 1 {
+                threats.swap(0, 1);
+            }
+            return self.eval.evaluate_with_threats(b, threats);
         }
         let child_depth = if single { depth } else { depth - 1 };
 

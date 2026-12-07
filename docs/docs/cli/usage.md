@@ -18,8 +18,9 @@ USAGE:
               [--clock 180+5] [--overhead 0.3]
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
-  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4] [--threads 1]
+  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1 | --nodes N] [--random 4]
               [--a tuned] [--b handmade]  (weights: tuned|handmade|plain[,name=value...])
+              [--sprt 0,10] [--alpha 0.05] [--beta 0.05] [--threads N] [--seed 7]
               [--clock 60+1] [--show] [--quiet]
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
@@ -45,4 +46,10 @@ The engine spreads the bank over the moves it expects to play.
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default).
   In a match, --a-book and --b-book set each side's book.
+
+Matches use every core unless --threads says otherwise, and play the same
+games on any number of threads (one seed, one queue of pairs). With --nodes
+or --depth the result is exactly reproducible. --sprt elo0,elo1 stops as soon
+as a sequential test decides whether A is elo0 or elo1 Elo stronger than B
+(--pairs is then a cap, 2000 by default).
 ```

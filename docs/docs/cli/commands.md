@@ -53,10 +53,12 @@ pairs: each opening is played twice with the seats exchanged, which cancels
 the first-move advantage.
 
 ```sh
-./target/release/c4 match --size 9x9 --rule swap --pairs 100 --time 0.1 --threads 4 \
+# Quick check: fixed nodes a move, stop as soon as the result is clear.
+./target/release/c4 match --size 9x9 --rule swap --nodes 20000 --sprt 0,10 \
+    --a "tuned,zugzwang=150" --b tuned
+# Fixed number of games at a fixed time a move.
+./target/release/c4 match --size 9x9 --rule swap --pairs 100 --time 0.1 \
     --a tuned --b handmade
-./target/release/c4 match --size 9x9 --rule swap --pairs 20 --time 0.05 \
-    --a tuned --b "tuned,zugzwang=150"
 ./target/release/c4 match --size 9x9 --rule swap --pairs 20 --time 0.1 \
     --a tuned --b tuned --b-book none
 ```
@@ -64,6 +66,13 @@ the first-move advantage.
 `--a` and `--b` take a weight set (`tuned`, `handmade`, `plain`) with
 optional overrides; see [Evaluation](../how-it-works/evaluation.mdx#weights).
 `--clock` plays the match on clocks instead of a fixed time.
+
+A match uses every core unless `--threads` says otherwise. The openings all
+come from one `--seed` and the threads take pairs from one queue, so the same
+command plays the same games on any number of threads; with `--nodes` or
+`--depth` the result itself is exactly reproducible. `--sprt elo0,elo1` stops
+the match as soon as a sequential test decides, with `--pairs` as a cap; see
+[Measuring a change](../how-it-works/testing.md#measuring-a-change).
 
 ## book
 

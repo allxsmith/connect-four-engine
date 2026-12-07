@@ -1,6 +1,6 @@
 ---
 title: Testing
-description: What the engine's test suite checks, and how to run it.
+description: What the engine's test suite checks, how to measure a change quickly, and how fast the tooling runs.
 ---
 
 ```sh
@@ -20,7 +20,11 @@ of them search or play full games. They cover:
   games under every rule and size;
 - the win/draw/loss solver against brute force on 150 random 6x7 endgames;
 - the evaluation: the hand-made preset reproduces the stage 1 scores exactly,
-  features are mirror symmetric, and every BGA size has tuned weights;
+  features are mirror symmetric, the fast window counting matches a
+  one-window-at-a-time count on every size from 4x4 to 10x10, and every BGA
+  size has tuned weights;
+- matches: the same games and result on 1, 2, 3 and 4 threads, the same
+  stopping point for the sequential test, and its bounds and verdicts;
 - the tuner: reproducible data on any number of threads, the data file
   format, and the fit recovering known weights from synthetic results;
 - the time manager: clock parsing, budgets inside the bank, and clocked
@@ -40,3 +44,78 @@ CI runs the tests and `cargo clippy` with warnings as errors on every pull
 request that touches the engine, and builds the WebAssembly module. On pull
 requests that change the site, it also opens the built play page in Chromium
 and plays a few moves against the engine (`docs/scripts/check-play.mjs`).
+
+## Measuring a change
+
+A change to the evaluation or the search is measured with `c4 match`:
+seat-swapped pairs of games from random openings, the new version as A and
+the old as B. Two habits make this fast.
+
+**Fixed nodes for quick checks.** `--nodes 20000` gives each move a fixed
+amount of search. Such a match is exactly reproducible (same command, same
+games, on any number of threads), and it does not get noisier when the
+machine is busy with something else, such as a book build. Use a fixed time
+a move (`--time 0.1`) for the final numbers, because that is how the engine
+plays on BGA, where a faster search also searches deeper.
+
+**A sequential test instead of a fixed number of games.** `--sprt 0,10` plays
+until the results show either that A is no better (0 Elo, "H0") or that it is
+about 10 Elo better ("H1"), each with a 5% chance of being wrong (`--alpha`,
+`--beta`). A clear difference is settled after a few dozen pairs; a change
+too small to matter stops once the test is sure it is small, and `--pairs`
+caps the run (2000 pairs by default with `--sprt`).
+
+```sh
+./target/release/c4 match --size 9x9 --rule swap --nodes 20000 --sprt 0,10 \
+    --a "tuned,<change>" --b tuned
+```
+
+The test is the normal approximation of the generalised SPRT on game pairs,
+as used by the Fishtest framework for chess engines: it counts each pair by
+A's score in it (0, 1/2, 1, 3/2 or 2), which accounts for the two games of a
+pair sharing an opening. The result line prints those counts after `pairs`.
+
+Matches use every core (`--threads` to change that). All the openings come
+from one seed and every thread takes the next pair from a shared queue, so no
+thread sits idle while another finishes its share, and pairs are counted in
+order, so the games, the result and the sequential test's stopping point are
+the same on any number of threads.
+
+## How fast the tooling runs
+
+Issue [#17](https://github.com/allxsmith/connect-four-engine/issues/17) made
+the feedback loops for the opening book and the evaluation about twice as
+fast, without changing a single result. Most of it comes from the evaluation,
+which now counts all windows of four at once
+([Counting windows fast](./evaluation.mdx#counting-windows-fast)), and from
+building with the POPCNT instruction on x86-64 (`.cargo/config.toml`). Each
+row was timed on the same 4-core machine, old and new back to back:
+
+| Job (4 threads)                                                 | Before | After          | Results                                      |
+| --------------------------------------------------------------- | ------ | -------------- | -------------------------------------------- |
+| `bench --size 9x9 --depth 14`, empty board                      | 3.6 s  | 1.7 s          | same nodes and move (1.4 to 3.0 million/s)   |
+| 9x9 book, every position to ply 3 at depth 13 (288 positions)   | 76 s   | 36 s           | identical book file                          |
+| 10x10 book, every position to ply 3 at depth 12 (376 positions) | 88 s   | 36 s           | identical book file                          |
+| `match --size 9x9 --pairs 200 --nodes 20000`                    | 52 s   | 27 s           | identical on 1 and 4 threads                 |
+| the same match with `--sprt 0,10` (tuned against hand-made)     |        | 13 s, 89 pairs | H1, same stop on any thread count            |
+| `tune gen --size 9x9 --games 400`                               | 44 s   | 23 s           | identical data file, now on any thread count |
+| `tune spsa --size 9x9 --iterations 200 --pairs 2 --nodes 20000` | 115 s  | 58 s           | identical weights on 1 thread                |
+
+A match at a fixed time a move takes as long as before, but each move now
+searches about twice as many nodes, so the engine plays stronger at the same
+time control. Matches on several threads used to give each thread its own
+seed, so their games differ from the old ones; on one thread the old and new
+engines play exactly the same games.
+
+SPSA on several threads updates one shared set of weights as iterations
+finish, so, as before, its result depends on the thread count (see
+[Self-play tuning](./tuning.md)); on one thread it is exactly reproducible.
+
+CI prints `c4 bench` and a small book build in each run's summary, so a
+change in speed, or in the node counts (which means the search changed),
+shows up in every pull request.
+
+Still to come from #17: a pipelined `c4 book grow` that keeps every core
+busy between batches (with the stronger book,
+[#12](https://github.com/allxsmith/connect-four-engine/issues/12)), and a
+multi-threaded search for deeper book leaves and play on BGA's clock.

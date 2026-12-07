@@ -29,7 +29,9 @@ weights are equal pairs.
 1. `c4 tune gen`: the engine plays itself from random openings (2 to 8 random
    discs), 30,000 nodes a move, with a 2% chance of a random safe move to
    widen the positions seen. Every quiet position (neither side can win at
-   once) is saved with its features and the final result.
+   once) is saved with its features and the final result. Each game has its
+   own random generator and the file lists games in order, so the same seed
+   gives the same file on any number of threads.
 2. `c4 tune fit`: the expected result of a position is `sigmoid(k * eval)`.
    The scale `k` is fitted for the starting weights and then held, and every
    weight is fitted with Adam on the mean squared error, keeping the weights

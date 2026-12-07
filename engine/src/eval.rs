@@ -212,43 +212,81 @@ pub fn red_good_parity(geo: Geometry, row: usize) -> bool {
     (geo.rows * (geo.cols - 1) + row).is_multiple_of(2)
 }
 
+/// One of the four line directions: the shift between neighbouring cells of a
+/// line and the cells where a window of four in that direction can start.
+#[derive(Clone, Copy, Debug)]
+struct Direction {
+    shift: u32,
+    starts: u128,
+}
+
 #[derive(Clone, Debug)]
 pub struct Evaluator {
     geo: Geometry,
-    windows: Vec<u128>,
-    col_weight: [i32; 10],
+    /// Number of windows of four on the board (for reports).
+    window_count: usize,
+    /// The four directions, counted all at once with whole-board shifts.
+    dirs: [Direction; 4],
+    /// Cells grouped by centre weight: `(weight, cells)` for each distinct weight.
+    centre_groups: Vec<(i32, u128)>,
     good: [u128; 2],
     pub weights: EvalWeights,
 }
 
+/// Bit-sliced count of four one-bit boards: masks of the cells where exactly
+/// 1, 2, and 3 or more of them are set.
+#[inline(always)]
+fn count_of_four(a: u128, b: u128, c: u128, d: u128) -> (u128, u128, u128) {
+    let (x0, x1) = (a ^ b, a & b);
+    let (y0, y1) = (c ^ d, c & d);
+    let z0 = x0 ^ y0;
+    let carry = x0 & y0;
+    let z1 = x1 ^ y1 ^ carry;
+    let z2 = (x1 & y1) | (carry & (x1 ^ y1));
+    (z0 & !z1 & !z2, z1 & !z0 & !z2, (z0 & z1) | z2)
+}
+
+#[inline(always)]
+fn popcount(x: u128) -> i32 {
+    x.count_ones() as i32
+}
+
 impl Evaluator {
     pub fn new(geo: Geometry, weights: EvalWeights) -> Evaluator {
-        let mut windows = Vec::new();
-        let dirs: [(i32, i32); 4] = [(0, 1), (1, 0), (1, 1), (-1, 1)];
-        for r in 0..geo.rows as i32 {
-            for c in 0..geo.cols as i32 {
-                for &(dr, dc) in &dirs {
-                    let mut w = 0u128;
-                    let mut ok = true;
-                    for k in 0..4 {
-                        let rr = r + dr * k;
-                        let cc = c + dc * k;
-                        if rr < 0 || cc < 0 || rr >= geo.rows as i32 || cc >= geo.cols as i32 {
-                            ok = false;
-                            break;
-                        }
-                        w |= geo.bit(rr as usize, cc as usize);
-                    }
-                    if ok {
-                        windows.push(w);
+        // (row step, column step) of each direction, and its bit shift in
+        // the column-major layout (see crate::board).
+        let stride = geo.stride();
+        let steps: [(i32, i32, u32); 4] = [
+            (0, 1, stride),
+            (1, 0, 1),
+            (1, 1, stride + 1),
+            (-1, 1, stride - 1),
+        ];
+        let mut dirs = [Direction {
+            shift: 0,
+            starts: 0,
+        }; 4];
+        let mut window_count = 0;
+        for (d, &(dr, dc, shift)) in dirs.iter_mut().zip(steps.iter()) {
+            d.shift = shift;
+            for r in 0..geo.rows as i32 {
+                for c in 0..geo.cols as i32 {
+                    let (er, ec) = (r + 3 * dr, c + 3 * dc);
+                    if er >= 0 && ec >= 0 && er < geo.rows as i32 && ec < geo.cols as i32 {
+                        d.starts |= geo.bit(r as usize, c as usize);
+                        window_count += 1;
                     }
                 }
             }
         }
-        let mut col_weight = [0i32; 10];
-        for (c, cw) in col_weight.iter_mut().enumerate().take(geo.cols) {
+        let mut centre_groups: Vec<(i32, u128)> = Vec::new();
+        for c in 0..geo.cols {
             let d2 = (2 * c as i32 - (geo.cols as i32 - 1)).abs();
-            *cw = geo.cols as i32 - d2;
+            let weight = geo.cols as i32 - d2;
+            match centre_groups.iter_mut().find(|(w, _)| *w == weight) {
+                Some(g) => g.1 |= geo.column_mask(c),
+                None => centre_groups.push((weight, geo.column_mask(c))),
+            }
         }
         let mut good = [0u128; 2];
         for r in 0..geo.rows {
@@ -262,8 +300,9 @@ impl Evaluator {
         }
         Evaluator {
             geo,
-            windows,
-            col_weight,
+            window_count,
+            dirs,
+            centre_groups,
             good,
             weights,
         }
@@ -274,7 +313,7 @@ impl Evaluator {
     }
 
     pub fn window_count(&self) -> usize {
-        self.windows.len()
+        self.window_count
     }
 
     /// Static score from the point of view of the side to move.
@@ -288,10 +327,27 @@ impl Evaluator {
         }
     }
 
+    /// [`Evaluator::evaluate`] for a search that has already worked out each
+    /// side's threats ([`Board::threats`]), so they are not computed twice.
+    #[inline]
+    pub fn evaluate_with_threats(&self, b: &Board, threats: [u128; 2]) -> i32 {
+        let s = self.score(b, &self.features_with_threats(b, threats));
+        if b.side_to_move() == Color::Red {
+            s
+        } else {
+            -s
+        }
+    }
+
     /// Static score from Red's point of view.
     #[inline]
     pub fn evaluate_red(&self, b: &Board) -> i32 {
-        let f = self.features(b);
+        self.score(b, &self.features(b))
+    }
+
+    /// Blend the opening and endgame dot products, from Red's point of view.
+    #[inline]
+    fn score(&self, b: &Board, f: &[i32; NF]) -> i32 {
         let w = &self.weights.0;
         let (mut open, mut end) = (0i32, 0i32);
         for i in 0..NF {
@@ -323,24 +379,44 @@ impl Evaluator {
 
     /// Feature counts, Red's minus Yellow's (tempo: +1 when Red is to move).
     pub fn features(&self, b: &Board) -> [i32; NF] {
+        self.features_with_threats(b, [b.threats(Color::Red), b.threats(Color::Yellow)])
+    }
+
+    /// [`Evaluator::features`] with Red's and Yellow's threats already known.
+    #[inline]
+    pub fn features_with_threats(&self, b: &Board, threats: [u128; 2]) -> [i32; NF] {
         let mut f = [0i32; NF];
         let red = b.stones(Color::Red);
         let yel = b.stones(Color::Yellow);
 
+        // Windows of four, counted for every window at once: for each
+        // direction, the windows free of the opponent's discs and holding
+        // exactly 1, 2 or 3+ own discs are bit masks of their start cells.
+        let good_empty = [self.good[0] & !red, self.good[1] & !yel];
         let mut n = [[0i32; 4]; 2];
         let mut w2_good = [0i32; 2];
-        for &win in &self.windows {
-            let r = (red & win).count_ones() as usize;
-            let y = (yel & win).count_ones() as usize;
-            if y == 0 {
-                n[0][r.min(3)] += 1;
-                if r == 2 {
-                    w2_good[0] += (win & !red & self.good[0]).count_ones() as i32;
-                }
-            } else if r == 0 {
-                n[1][y.min(3)] += 1;
-                if y == 2 {
-                    w2_good[1] += (win & !yel & self.good[1]).count_ones() as i32;
+        for d in &self.dirs {
+            let s = d.shift;
+            let (r1, r2, r3) = (red >> s, red >> (2 * s), red >> (3 * s));
+            let (y1, y2, y3) = (yel >> s, yel >> (2 * s), yel >> (3 * s));
+            let no_yel = d.starts & !(yel | y1 | y2 | y3);
+            let no_red = d.starts & !(red | r1 | r2 | r3);
+            for (side, (free, (a, b, c, e))) in
+                [(no_yel, (red, r1, r2, r3)), (no_red, (yel, y1, y2, y3))]
+                    .into_iter()
+                    .enumerate()
+            {
+                let (one, two, three) = count_of_four(a, b, c, e);
+                let two = two & free;
+                n[side][1] += popcount(one & free);
+                n[side][2] += popcount(two);
+                n[side][3] += popcount(three & free);
+                if two != 0 {
+                    let g = good_empty[side];
+                    w2_good[side] += popcount(two & g)
+                        + popcount(two & (g >> s))
+                        + popcount(two & (g >> (2 * s)))
+                        + popcount(two & (g >> (3 * s)));
                 }
             }
         }
@@ -349,8 +425,7 @@ impl Evaluator {
         f[F_W2] = n[0][2] - n[1][2];
         f[F_W3] = n[0][3] - n[1][3];
 
-        let tr = b.threats(Color::Red);
-        let ty = b.threats(Color::Yellow);
+        let [tr, ty] = threats;
         let playable = b.playable_cells();
         let fr = self.threat_features(tr, ty, playable, 0);
         let fy = self.threat_features(ty, tr, playable, 1);
@@ -366,10 +441,8 @@ impl Evaluator {
         f[F_ZUGZWANG] = (fr[1] > 0) as i32 - (fy[1] > 0) as i32;
 
         let mut centre = 0;
-        for c in 0..self.geo.cols {
-            let cm = self.geo.column_mask(c);
-            let diff = (red & cm).count_ones() as i32 - (yel & cm).count_ones() as i32;
-            centre += diff * self.col_weight[c];
+        for &(weight, cells) in &self.centre_groups {
+            centre += weight * (popcount(red & cells) - popcount(yel & cells));
         }
         f[F_CENTRE] = centre;
         f[F_TEMPO] = if b.side_to_move() == Color::Red {
@@ -411,5 +484,99 @@ impl Evaluator {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::Board;
+
+    /// The original evaluation: every window of four checked one by one.
+    /// The bit-sliced [`Evaluator::features`] must give exactly the same counts.
+    fn reference_features(ev: &Evaluator, b: &Board) -> [i32; NF] {
+        let geo = ev.geo;
+        let mut windows = Vec::new();
+        for r in 0..geo.rows as i32 {
+            for c in 0..geo.cols as i32 {
+                for (dr, dc) in [(0, 1), (1, 0), (1, 1), (-1, 1)] {
+                    let mut w = 0u128;
+                    let mut ok = true;
+                    for k in 0..4 {
+                        let (rr, cc) = (r + dr * k, c + dc * k);
+                        if rr < 0 || cc < 0 || rr >= geo.rows as i32 || cc >= geo.cols as i32 {
+                            ok = false;
+                            break;
+                        }
+                        w |= geo.bit(rr as usize, cc as usize);
+                    }
+                    if ok {
+                        windows.push(w);
+                    }
+                }
+            }
+        }
+        let red = b.stones(Color::Red);
+        let yel = b.stones(Color::Yellow);
+        let mut n = [[0i32; 4]; 2];
+        let mut w2_good = [0i32; 2];
+        for &win in &windows {
+            let r = (red & win).count_ones() as usize;
+            let y = (yel & win).count_ones() as usize;
+            if y == 0 {
+                n[0][r.min(3)] += 1;
+                if r == 2 {
+                    w2_good[0] += (win & !red & ev.good[0]).count_ones() as i32;
+                }
+            } else if r == 0 {
+                n[1][y.min(3)] += 1;
+                if y == 2 {
+                    w2_good[1] += (win & !yel & ev.good[1]).count_ones() as i32;
+                }
+            }
+        }
+        let mut f = ev.features(b);
+        f[F_W2_GOOD] = w2_good[0] - w2_good[1];
+        f[F_W1] = n[0][1] - n[1][1];
+        f[F_W2] = n[0][2] - n[1][2];
+        f[F_W3] = n[0][3] - n[1][3];
+        let mut centre = 0;
+        for c in 0..geo.cols {
+            let cm = geo.column_mask(c);
+            let diff = (red & cm).count_ones() as i32 - (yel & cm).count_ones() as i32;
+            centre += diff * (geo.cols as i32 - (2 * c as i32 - (geo.cols as i32 - 1)).abs());
+        }
+        f[F_CENTRE] = centre;
+        assert_eq!(windows.len(), ev.window_count());
+        f
+    }
+
+    #[test]
+    fn bit_sliced_windows_match_the_reference() {
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for rows in 4..=10 {
+            for cols in 4..=10 {
+                let geo = Geometry::new(rows, cols).unwrap();
+                let ev = Evaluator::new(geo, EvalWeights::tuned(geo));
+                for _ in 0..300 {
+                    let mut b = Board::new(geo);
+                    let len = next() as usize % geo.cells();
+                    for _ in 0..len {
+                        let legal = b.legal_moves();
+                        if legal.is_empty() || b.winner().is_some() {
+                            break;
+                        }
+                        b.play(legal[next() as usize % legal.len()]);
+                        assert_eq!(ev.features(&b), reference_features(&ev, &b), "{geo}");
+                    }
+                }
+            }
+        }
     }
 }

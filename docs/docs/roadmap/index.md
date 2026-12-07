@@ -11,6 +11,7 @@ The engine is built in stages, each measured against the one before.
 | 1     | Bitboards, alpha-beta, hand-made evaluation, pie and swap decisions, CLI, self-play, tests | Done                                                                     |
 | 2     | Opening book: proven results on 6x7, deep searches on the swap openings of the big boards  | Done                                                                     |
 | 3     | Self-play tuning per board size, SPSA, a rebuilt book, a time manager for BGA clocks       | Done                                                                     |
+| 3+    | Faster feedback loops: evaluation twice as fast, sequential-test matches on every core     | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17)) |
 | 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Next ([#12](https://github.com/allxsmith/connect-four-engine/issues/12)) |
 | Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                     |
 | 4     | A neural network                                                                           | Planned                                                                  |

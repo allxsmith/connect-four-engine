@@ -51,6 +51,12 @@ Builds are reproducible: each position gets a fixed-depth search (with an
 optional node cap) and a cleared hash table, so the same command gives the
 same file on any number of threads.
 
+Every thread takes the next position from one shared queue. The "every
+position up to ply 3" step puts all of its plies in a single queue, so no
+thread waits for a ply to finish while another still has work. A tree has
+to go ply by ply, because which children are added depends on the book
+move found for their parent.
+
 ## After the evaluation changes
 
 Rebuild a size from scratch into a new file and swap its section into the

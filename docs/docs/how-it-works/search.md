@@ -50,11 +50,11 @@ On one core of the build machine, 1 second per position:
 
 | Size  | Nodes per second   | Depth from the empty board |
 | ----- | ------------------ | -------------------------- |
-| 6x7   | 2.8 to 3.5 million | 14 plies                   |
-| 8x9   | about 2.2 million  | 12                         |
-| 9x8   | about 2.2 million  | 13                         |
-| 9x9   | 1.7 to 2 million   | 12 to 13                   |
-| 10x10 | 1.6 to 1.8 million | 11 to 13                   |
+| 6x7   | 3 to 3.5 million   | 14 plies                   |
+| 8x9   | 2.5 to 3 million   | 12                         |
+| 9x8   | 2.6 to 3 million   | 13 to 14                   |
+| 9x9   | 2.5 to 3 million   | 13                         |
+| 10x10 | 2.6 to 2.9 million | 12 to 13                   |
 
 Measure it on your own machine:
 

@@ -48,12 +48,20 @@ pnpm build
 
 A change meant to make the engine stronger needs a match to show it, not just
 a feeling. Paired games with the seats exchanged remove the first-move
-advantage:
+advantage. Check quickly with a fixed node count and a sequential test, then
+confirm at a fixed time a move:
 
 ```sh
-./target/release/c4 match --size 9x9 --rule swap --pairs 100 --time 0.1 --threads 4 \
-    --a tuned --b handmade
+./target/release/c4 match --size 9x9 --rule swap --nodes 20000 --sprt 0,10 \
+    --a "tuned,<change>" --b tuned
+./target/release/c4 match --size 9x9 --rule swap --pairs 200 --time 0.1 \
+    --a "tuned,<change>" --b tuned
 ```
 
 Put the score, the wins, losses and draws, and the settings in the pull
-request.
+request. [Measuring a change](../how-it-works/testing.md#measuring-a-change)
+explains both.
+
+A change that only makes the engine faster should search exactly the same
+tree: `c4 bench --size 9x9 --depth 14` must print the same node counts and
+best moves before and after, with more nodes a second.
