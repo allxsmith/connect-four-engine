@@ -35,6 +35,7 @@ USAGE:
                 [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
                 [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
                 [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
+                [--share-hash on|off]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
@@ -892,17 +893,30 @@ fn cmd_book_grow(args: &Args) -> Result<(), String> {
     cfg.pie_offset = args.num("pie-offset", cfg.pie_offset)?;
     cfg.standard_offset = args.num("standard-offset", cfg.standard_offset)?;
     cfg.cutoff = args.num("cutoff", cfg.cutoff)?;
+    cfg.share_hash = match args.get("share-hash").unwrap_or("on") {
+        "on" => true,
+        "off" => false,
+        other => return Err(format!("--share-hash takes on or off, not '{other}'")),
+    };
     eprintln!(
         "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, state {state_path}",
         cfg.depth, cfg.budget, cfg.batch, cfg.threads
     );
+    // Positions a stopped build was expanding, saved next to the state so
+    // it resumes exactly where it was.
+    let pending_path = format!("{state_path}.pending");
+    let mut pending = read_pending(&pending_path)?;
     let t = Instant::now();
     let mut save_err = None;
     let stats = grow(
         &mut state,
+        &mut pending,
         &cfg,
-        &mut |b: &Book| {
-            if let Err(e) = b.save(&state_path) {
+        &mut |b: &Book, p: &[u64]| {
+            if let Err(e) = b
+                .save(&state_path)
+                .and_then(|_| write_pending(&pending_path, p))
+            {
                 save_err = Some(e);
             }
         },
@@ -912,6 +926,7 @@ fn cmd_book_grow(args: &Args) -> Result<(), String> {
         return Err(e);
     }
     state.save(&state_path)?;
+    write_pending(&pending_path, &pending)?;
     println!(
         "{geo}: {} searched, {} expanded in {:.0}s",
         stats.searched,
@@ -935,6 +950,27 @@ fn cmd_book_grow(args: &Args) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+fn read_pending(path: &str) -> Result<Vec<u64>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => text
+            .split_whitespace()
+            .map(|w| u64::from_str_radix(w, 16).map_err(|_| format!("{path}: bad key '{w}'")))
+            .collect(),
+        Err(_) => Ok(vec![]),
+    }
+}
+
+fn write_pending(path: &str, keys: &[u64]) -> Result<(), String> {
+    if keys.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
+    let text: String = keys.iter().map(|k| format!("{k:016x}\n")).collect();
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {tmp}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
 fn cmd_book_copy(args: &Args) -> Result<(), String> {

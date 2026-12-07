@@ -76,9 +76,10 @@ measurement, a 10x10 middle game with 2 seconds a move:
 | Browser (WebAssembly) | 1.4 million          | 14    | 6         |
 
 The bitboards are 128-bit numbers, which WebAssembly handles as pairs of 64-bit
-ones. The page searches on one thread. Several threads would need
-`SharedArrayBuffer`, which needs extra response headers on the whole site, and
-a parallel search the engine does not have yet.
+ones. The page searches on one thread. The engine has a search on several
+threads ([Several threads](../how-it-works/search.md#several-threads-lazy-smp)),
+but only natively: in the browser it would need `SharedArrayBuffer`, which
+needs extra response headers on the whole site.
 
 ## Building it yourself
 

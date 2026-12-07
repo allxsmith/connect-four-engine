@@ -27,7 +27,12 @@ variation.
 ```sh
 ./target/release/c4 analyze --size 6x7 --moves 4455 --time 2
 ./target/release/c4 analyze --size 6x7 --moves 444 --wdl
+./target/release/c4 analyze --size 9x9 --moves 5,5,4 --time 5 --search default,threads=4
 ```
+
+`--search default,threads=4` (on `play`, `analyze` and `bench` too) searches
+on four threads that share one hash table
+([Several threads](../how-it-works/search.md#several-threads-lazy-smp)).
 
 `--time`, `--depth` and `--solve` set how long it searches; `--solve` runs
 until the result is exact. `--wdl` proves a 6x7 position won, drawn or lost
@@ -99,7 +104,8 @@ Work with the [opening book](../opening-book/overview.mdx).
 
 `info` prints every section's size and the chosen pie and swap openings,
 `probe` shows the book move and every reply's score, `grow` deepens the 9x9
-and 10x10 sections best-first from a resumable state file, `build` adds
+and 10x10 sections best-first from a resumable state file (and a
+`<state>.pending` file next to it while a build is under way), `build` adds
 positions the older way used for the other sizes
 ([Building the book](../opening-book/building.md)), and `copy` replaces whole
 size sections from another book file.

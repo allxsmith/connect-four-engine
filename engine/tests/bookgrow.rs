@@ -1,4 +1,5 @@
-//! Growing the book best-first: backed-up values, coverage and resuming.
+//! Growing the book best-first: backed-up values, coverage, resuming and
+//! the same book on any number of threads.
 
 use c4engine::board::{Board, Geometry};
 use c4engine::book::{engine_score, Book};
@@ -16,10 +17,14 @@ fn cfg(geo: Geometry, budget: usize) -> GrowConfig {
     c
 }
 
-fn grown(geo: Geometry, budget: usize) -> Book {
+fn grown_with(c: &GrowConfig) -> Book {
     let mut state = Book::new();
-    grow(&mut state, &cfg(geo, budget), &mut |_| {}, &mut |_| {});
+    grow(&mut state, &mut vec![], c, &mut |_, _| {}, &mut |_| {});
     state
+}
+
+fn grown(geo: Geometry, budget: usize) -> Book {
+    grown_with(&cfg(geo, budget))
 }
 
 #[test]
@@ -79,10 +84,37 @@ fn a_stopped_build_resumes_to_the_same_book() {
     let geo = Geometry::new(8, 9).unwrap();
     let whole = grown(geo, 500);
     let mut state = Book::new();
-    grow(&mut state, &cfg(geo, 380), &mut |_| {}, &mut |_| {});
-    let resumed_budget = 500 - state.section(geo).unwrap().entries.len();
-    grow(&mut state, &cfg(geo, resumed_budget), &mut |_| {}, &mut |_| {});
+    let mut pending = vec![];
+    // Stopped twice, with batches in flight each time.
+    for budget in [380, 440, 500] {
+        let done = state.section(geo).map_or(0, |s| s.entries.len());
+        grow(
+            &mut state,
+            &mut pending,
+            &cfg(geo, budget - done),
+            &mut |_, _| {},
+            &mut |_| {},
+        );
+        if budget < 500 {
+            assert!(!pending.is_empty(), "stopped with nothing in flight");
+        }
+    }
     assert_eq!(whole.to_bytes(), state.to_bytes());
+}
+
+#[test]
+fn the_same_book_on_any_number_of_threads() {
+    let geo = Geometry::new(9, 9).unwrap();
+    for share in [true, false] {
+        let mut books = vec![];
+        for threads in [1, 3] {
+            let mut c = cfg(geo, 450);
+            c.threads = threads;
+            c.share_hash = share;
+            books.push(grown_with(&c).to_bytes());
+        }
+        assert_eq!(books[0], books[1], "share_hash {share}");
+    }
 }
 
 #[test]
