@@ -9,8 +9,8 @@
     "serve": "pnpm --filter docs serve",
     "gen:cli": "node docs/scripts/gen-cli-docs.mjs",
     "gen:cli:check": "node docs/scripts/gen-cli-docs.mjs && git diff --exit-code -- docs/docs/cli/usage.md",
-    "format": "prettier --write \"docs/**/*.{js,jsx,mjs,css,md,mdx}\" \"*.md\"",
-    "format:check": "prettier --check \"docs/**/*.{js,jsx,mjs,css,md,mdx}\" \"*.md\""
+    "format": "prettier --write \"docs/**/*.{js,jsx,mjs,css,md,mdx}\" \"extension/**/*.{js,mjs,css,html,json,md}\" \"*.md\"",
+    "format:check": "prettier --check \"docs/**/*.{js,jsx,mjs,css,md,mdx}\" \"extension/**/*.{js,mjs,css,html,json,md}\" \"*.md\""
   },
   "devDependencies": {
     "prettier": "3.10.1"

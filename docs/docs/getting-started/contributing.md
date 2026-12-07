@@ -44,6 +44,15 @@ pnpm format:check
 pnpm build
 ```
 
+When `extension/` changes, also run its builds and tests (see the
+[BGA extension](./bga-extension.md#how-its-built-and-tested)):
+
+```sh
+pnpm --filter extension build
+pnpm --filter extension test
+pnpm --filter extension test:e2e
+```
+
 ## Measuring strength
 
 A change meant to make the engine stronger needs a match to show it, not just

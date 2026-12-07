@@ -10,6 +10,11 @@ and a time manager for BGA clocks.
 [connect4.allxsmith.com/play](https://connect4.allxsmith.com/play): the same
 engine compiled to WebAssembly, every BGA size and opening rule.
 
+**On Board Game Arena**, a Chrome extension (`extension/`) shows the engine's
+move at friendly, unrated tables, with auto-play as an opt-in: see
+[the extension's page](https://connect4.allxsmith.com/docs/getting-started/bga-extension).
+BGA forbids automated play, so it is for friendly games only.
+
 **The documentation lives in the docs site** at
 [connect4.allxsmith.com](https://connect4.allxsmith.com) (source in `docs/`). Run it locally with
 `pnpm install && pnpm docs`, or read the Markdown under `docs/docs/`.
@@ -38,8 +43,9 @@ opening book, tuning and the roadmap) is in the docs:
 | `engine/`                             | The Rust engine: library `c4engine`, binary `c4`, tests, opening book |
 | `web/`                                | The engine as a WebAssembly module, for the site's play page          |
 | `docs/`                               | The Docusaurus site                                                   |
+| `extension/`                          | Chrome extension: the engine on Board Game Arena, for friendly games  |
 | `Cargo.toml`                          | Cargo workspace (members: `engine`, `web`), shared release profile    |
-| `package.json`, `pnpm-workspace.yaml` | pnpm workspace for the docs site                                      |
+| `package.json`, `pnpm-workspace.yaml` | pnpm workspace for the docs site and the extension                    |
 
 ## Common commands
 
@@ -54,6 +60,8 @@ pnpm docs                          # docs site with live reload
 pnpm build                         # production build of the docs site
 pnpm gen:cli                       # regenerate the CLI usage page from engine/src/main.rs
 pnpm format                        # prettier for the docs
+pnpm --filter extension build      # the BGA extension, into extension/dist/
+pnpm --filter extension test       # its unit tests
 ```
 
 ## Contributing

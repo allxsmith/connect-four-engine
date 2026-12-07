@@ -1,0 +1,280 @@
+// Browser tests: load the built extension (extension/dist) into Chromium and
+// point it at a mock Board Game Arena table (test/mock-table.html), served
+// at a boardgamearena.com address by Playwright's network routing. Nothing
+// here ever reaches the real BGA.
+//
+//   pnpm --filter extension build && pnpm --filter extension test:e2e
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const dist = fileURLToPath(new URL('../dist', import.meta.url));
+const mock = await readFile(
+  new URL('./mock-table.html', import.meta.url),
+  'utf8'
+);
+
+let context;
+let profile;
+let extensionId;
+
+before(async () => {
+  assert.ok(
+    existsSync(join(dist, 'engine', 'c4web.wasm')),
+    'build the extension first'
+  );
+  profile = await mkdtemp(join(tmpdir(), 'c4bga-'));
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
+  });
+  // Every boardgamearena.com request gets the mock table, and nothing else
+  // leaves the machine.
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (
+      url.hostname === 'boardgamearena.com' ||
+      url.hostname.endsWith('.boardgamearena.com')
+    ) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: mock,
+      });
+    }
+    if (url.protocol === 'chrome-extension:') return route.continue();
+    return route.abort();
+  });
+  let [worker] = context.serviceWorkers();
+  if (!worker) worker = await context.waitForEvent('serviceworker');
+  extensionId = new URL(worker.url()).host;
+  // The options page opens itself on install: wait for it and close it, so
+  // it can't take over a tab a test is using.
+  for (let i = 0; i < 50; i++) {
+    const options = context
+      .pages()
+      .find((p) => p.url().startsWith('chrome-extension://'));
+    if (options) {
+      await options.close();
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+});
+
+after(async () => {
+  await context?.close();
+  if (profile) await rm(profile, { recursive: true, force: true });
+});
+
+async function setOptions(values) {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/src/options.html`);
+  await page.evaluate((v) => chrome.storage.sync.set(v), values);
+  await page.close();
+}
+
+async function table(query) {
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.goto(
+    `https://boardgamearena.com/1/connectfour?${new URLSearchParams(query)}`
+  );
+  await page.waitForSelector('#c4bga-badge');
+  return page;
+}
+
+const badge = (page) => page.locator('#c4bga-badge');
+const flag = (page) => page.locator('#c4bga-badge .c4bga-flag');
+const button = (page, name) =>
+  page.locator(`#c4bga-badge [data-c4bga="${name}"]`);
+
+async function discCount(page) {
+  return page.locator('#board .disc').count();
+}
+
+async function untilGameEnds(page, ms = 150_000) {
+  try {
+    await page.waitForFunction(
+      () => window.gameui.gamedatas.gamestate.name === 'gameEnd',
+      null,
+      { timeout: ms }
+    );
+  } catch (err) {
+    // Say where it stuck: the mock's state and log, and the badge.
+    const where = await page.evaluate(() => ({
+      state: window.gameui.gamedatas.gamestate,
+      log: window.mockLog,
+      badge: document.getElementById('c4bga-badge')?.textContent,
+    }));
+    throw new Error(`${err.message}\n${JSON.stringify(where)}`);
+  }
+  return page.evaluate(() => ({
+    winner: window.mockWinner,
+    log: window.mockLog,
+  }));
+}
+
+test('rated, Arena and spectated tables stay off, with no way to switch on', async () => {
+  for (const q of [
+    { mode: 'Normal' },
+    { mode: 'Arena', size: '9x9', rule: 'swap' },
+    { spectator: '1' },
+  ]) {
+    const page = await table(q);
+    await assert.doesNotReject(flag(page).filter({ hasText: 'OFF' }).waitFor());
+    assert.equal(await button(page, 'on').count(), 0, JSON.stringify(q));
+    assert.match(await badge(page).textContent(), /Off:/);
+    await page.close();
+  }
+});
+
+test('suggest mode shows the move and never plays it', async () => {
+  await setOptions({ allowAuto: false, startMode: 'suggest' });
+  const page = await table({ size: '6x7', rule: 'none', mode: 'Training' });
+  assert.match(await flag(page).textContent(), /OFF/);
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  await page
+    .locator('#c4bga-badge [data-c4bga="move"]')
+    .filter({ hasText: /^Column \d+$/ })
+    .waitFor({ timeout: 30_000 });
+  assert.equal(await page.locator('.c4bga-suggest').count(), 1);
+  // Auto can't be picked while the options don't allow it.
+  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  await page.waitForTimeout(2500);
+  assert.equal(await discCount(page), 0, 'suggest mode must not play');
+  await page.close();
+});
+
+test('confirm mode plays only when "Play it" is pressed', async () => {
+  await setOptions({ allowAuto: false, startMode: 'confirm' });
+  const page = await table({ size: '6x7', rule: 'none', mode: 'Training' });
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'CONFIRM' }).waitFor();
+  await button(page, 'play').waitFor({ timeout: 30_000 });
+  assert.equal(await discCount(page), 0);
+  await button(page, 'play').click();
+  // Our disc, then the mock opponent's.
+  await page.waitForFunction(
+    () => document.querySelectorAll('#board .disc').length >= 2
+  );
+  await page.close();
+});
+
+test('auto-play needs the option and a choice at the table, and plays a whole game', async () => {
+  await setOptions({ allowAuto: true, startMode: 'suggest' });
+  const page = await table({
+    size: '6x7',
+    rule: 'none',
+    mode: 'Training',
+    confirm: '1',
+  });
+  await button(page, 'on').click();
+  // Switching on never starts auto by itself.
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  assert.equal(await button(page, 'stop').count(), 1);
+  const { winner, log } = await untilGameEnds(page);
+  assert.equal(
+    winner,
+    '1',
+    `the engine should beat the mock: ${JSON.stringify(log)}`
+  );
+  assert.ok(
+    log.some((e) => e.confirmed),
+    'BGA confirm step pressed'
+  );
+  assert.ok(!log.some((e) => e.illegal), 'no illegal clicks');
+  // The game was logged.
+  const opt = await context.newPage();
+  await opt.goto(`chrome-extension://${extensionId}/src/options.html`);
+  await opt.waitForTimeout(1000);
+  const logs = await opt.evaluate(() =>
+    chrome.storage.local.get('c4bgaLogs').then((x) => x.c4bgaLogs || [])
+  );
+  await opt.close();
+  assert.ok(
+    logs.some((l) => l.tableId === '424242' && l.events.some((e) => e.played)),
+    'game logged'
+  );
+  await page.close();
+});
+
+for (const [rule, swapStyle] of [
+  ['swap', 'players'],
+  ['swap', 'discs'],
+  ['pie', 'players'],
+  ['pie', 'discs'],
+]) {
+  test(`${rule} rule, deciding as second player (BGA recolours ${swapStyle})`, async () => {
+    await setOptions({ allowAuto: true });
+    const page = await table({
+      size: '9x9',
+      rule,
+      mode: 'Training',
+      seat: '2',
+      swapStyle,
+      table: `${rule}-${swapStyle}`,
+    });
+    await button(page, 'on').click();
+    await button(page, 'mode-auto').click();
+    await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+    const { winner, log } = await untilGameEnds(page);
+    assert.ok(!log.some((e) => e.illegal), JSON.stringify(log));
+    // Auto-play must still be on: no misread or stop along the way.
+    assert.match(
+      await flag(page).textContent(),
+      /AUTO-PLAY ON/,
+      await badge(page).textContent()
+    );
+    assert.equal(
+      winner,
+      '2',
+      `the engine should beat the mock: ${JSON.stringify(log)}`
+    );
+    await page.close();
+  });
+}
+
+test('a board it cannot read stops auto-play', async () => {
+  await setOptions({ allowAuto: true });
+  const page = await table({
+    size: '6x7',
+    rule: 'none',
+    mode: 'Training',
+    seat: '2',
+    table: 'misread',
+  });
+  await button(page, 'on').click();
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  await page.evaluate(() => window.mock.floatDisc());
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor({ timeout: 10_000 });
+  assert.match(await badge(page).textContent(), /misread|stopped/i);
+  await page.close();
+});
+
+test('replays: analysis only, no play buttons', async () => {
+  const page = await table({
+    size: '6x7',
+    rule: 'none',
+    mode: 'Normal',
+    archive: '1',
+  });
+  await button(page, 'on').click();
+  await page
+    .locator('#c4bga-badge [data-c4bga="move"]')
+    .filter({ hasText: /^Column \d+$/ })
+    .waitFor({ timeout: 30_000 });
+  for (const b of ['mode-auto', 'mode-confirm', 'play'])
+    assert.equal(await button(page, b).count(), 0, b);
+  await page.close();
+});

@@ -1,0 +1,16 @@
+{
+  "name": "extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension: the connect-four-engine on Board Game Arena, for friendly games",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:copy": "node scripts/build.mjs --no-wasm",
+    "test": "node --test test/bga.test.mjs",
+    "test:e2e": "node --test test/e2e.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}

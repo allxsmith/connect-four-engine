@@ -48,7 +48,10 @@ Board (React)  ── "think 9x9 swap 1000 5 5 4" ──▶  Web Worker
 - **The commands** use the CLI's notation: `state SIZE RULE ACTIONS...` gives
   the position, whose turn it is, the legal actions and the result;
   `think SIZE RULE MS ACTIONS...` gives the engine's action for whoever is to
-  act. Actions are columns from 1, or `swap` and `keep` for the colour
+  act, and `clock SIZE RULE SECONDS[+INCREMENT] ACTIONS...` does the same
+  within a game clock, through the
+  [time manager](../how-it-works/time-manager.md) (the
+  [BGA extension](./bga-extension.md) uses it). Actions are columns from 1, or `swap` and `keep` for the colour
   decision. The page keeps the game; the engine checks every action.
 - **A web worker** runs the module, so the page stays responsive while the
   engine searches. The engine and its transposition table live as long as the

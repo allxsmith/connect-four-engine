@@ -3,3 +3,6 @@ docs/.docusaurus
 docs/docs/cli/usage.md
 pnpm-lock.yaml
 target
+extension/dist
+extension/engine
+extension/node_modules

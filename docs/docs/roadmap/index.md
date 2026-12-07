@@ -15,7 +15,7 @@ The engine is built in stages, each measured against the one before.
 | 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Next ([#12](https://github.com/allxsmith/connect-four-engine/issues/12)) |
 | Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                     |
 | 4     | A neural network                                                                           | Planned                                                                  |
-| 5     | BGA browser control                                                                        | Planned                                                                  |
+| 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                 |
 
 ## Stronger opening book
 
@@ -40,10 +40,14 @@ evaluation), and a search on several threads if a parallel search arrives.
 
 ## BGA browser control
 
-Read the board and the clock from the BGA page and play moves. BGA's terms of
-use forbid automated play and an account that uses a bot can be closed, so
-this is for friendly, unrated games with players who know it is an engine, or
-it should be cleared with BGA first.
+A Chrome extension reads the board and the clock from the BGA page and shows
+the engine's move, and can play it when you switch auto-play on
+([issue #20](https://github.com/allxsmith/connect-four-engine/issues/20)). BGA's
+terms of use forbid automated play and an account that uses a bot can be
+closed, so it only switches on at unrated (Training mode) tables, by hand for
+each game, and is meant for friendly games with players who know it is an
+engine. See [the extension's page](../getting-started/bga-extension.md). Next:
+checking it at a live friendly table, then any fixes that turns up.
 
 ## This site
 

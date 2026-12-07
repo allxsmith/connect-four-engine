@@ -1,0 +1,153 @@
+---
+title: Board Game Arena helper (Chrome extension)
+description: A Chrome extension that shows the engine's move on Board Game Arena's Connect Four, for friendly unrated games. Installing it, what it reads, suggest, confirm and auto-play, and its limits.
+---
+
+The extension in [`extension/`](https://github.com/allxsmith/connect-four-engine/tree/main/extension)
+puts the engine on [Board Game Arena](https://boardgamearena.com)'s Connect
+Four table. It reads the board, runs the same engine as the
+[play page](./play-in-browser.md) on your computer, and shows its move in a
+badge on the page. By default it only suggests: you play the move yourself.
+
+:::danger Friendly games only
+
+BGA's terms of use forbid automated play and outside help in games, and an
+account that uses a bot can be closed. Use this only in **unrated (Training
+mode) games with people who know you're using it**, such as a friendly match
+with family. Never use it in rated games, Arena, tournaments, or against
+strangers. Any risk to your BGA account is yours.
+
+:::
+
+## What it will and won't do
+
+- **Off until you switch it on.** At every table the badge starts as OFF.
+  You switch it on for that one game with **Turn on for this game**. A new
+  table starts off again.
+- **Only at unrated tables you play at.** It switches on only when the
+  table's game mode reads as Training mode. At a rated (Normal mode) or Arena
+  table, while watching someone else's game, or when it can't tell, the badge
+  says why it is off and offers no way to switch on.
+- **Replays: analysis only.** In a BGA replay you can switch it on to see the
+  engine's move for each position. It never clicks there.
+- **Nothing hidden.** The badge is on the page the whole time it runs, and
+  in auto-play it turns red and says AUTO-PLAY ON. There is no fake human
+  timing: auto-play moves as soon as the engine has answered.
+- **It stops on a doubt.** If the board doesn't add up (a disc it can't
+  place, a colour count that's off, a size that doesn't match the table's
+  options), or BGA asks for a colour switch when the opening rule says it
+  shouldn't, it shows the problem and stops auto-play.
+
+## Suggest, confirm and auto-play
+
+| Mode        | What happens on your turn                                                                                       |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| **Suggest** | The default. The badge names the move (a column, or swap or keep colours) and outlines the square. You play it. |
+| **Confirm** | The same, with a **Play it** button that drops the disc (or presses BGA's swap button) for you.                 |
+| **Auto**    | It plays its own moves, and presses BGA's confirm button when your table asks you to confirm moves.             |
+
+Auto has two locks. First tick **Let me pick Auto at a table** in the
+extension's options (it is off when you install). Then, at each table, pick
+**Auto** on the badge after switching it on. **Stop** goes back to suggest,
+and so does any doubt about the board or a click that didn't register.
+
+## What it reads
+
+From the BGA page, and nothing else:
+
+- the board: the squares and the disc colours in them, and the last move's
+  mark;
+- the table's options: board size, opening rule, game speed and game mode;
+- the game's state (whose turn, and whether it's the swap or pie decision)
+  and your own clock.
+
+It works out the order the discs went in from the board alone, so it doesn't
+matter whether BGA recolours the players or the discs after a switch. Under
+the [swap and pie rules](../variants/opening-rules.mdx) the engine makes the
+decision too: keeping means playing a disc, swapping means BGA's swap button.
+
+The engine gets your remaining time and the game speed's per-move increment
+through the same [time manager](../how-it-works/time-manager.md) as `c4`. When
+the page shows no clock (turn-based games, replays) it thinks for a fixed time
+per move, 3 seconds unless you change it in the options. Nothing is sent
+anywhere: the engine runs inside the extension, and its game logs stay on your
+computer.
+
+## Install
+
+It isn't in the Chrome Web Store. Load it into Chrome (or Edge, Brave and
+other Chromium browsers) from a folder, in one of two ways.
+
+**From a build you download.** Every run of the repository's
+[Extension workflow](https://github.com/allxsmith/connect-four-engine/actions/workflows/extension.yml)
+keeps the built extension as an artifact named `connect-four-bga-extension`
+for 30 days. Download it from a run on `main` and unzip it.
+
+**From source.** You need Node 22, pnpm and Rust with the WebAssembly target:
+
+```sh
+rustup target add wasm32-unknown-unknown
+pnpm install
+pnpm --filter extension build   # builds the engine, writes extension/dist/
+```
+
+Then in Chrome:
+
+1. Open `chrome://extensions` and switch on **Developer mode** (top right).
+2. Click **Load unpacked** and pick the folder: the unzipped artifact, or
+   `extension/dist`.
+3. The options page opens. Read it, set what you want, and keep auto-play off
+   until you've watched it suggest for a game or two.
+
+To update, rebuild or download again and click the reload arrow on the
+extension's card in `chrome://extensions`.
+
+## First game
+
+1. Make a **Training mode** table for Connect Four on BGA and invite the
+   people you're playing, who know about the helper.
+2. Once the game starts, the badge appears at the top right. Click **Turn on
+   for this game**.
+3. On your turn the badge shows the move and the square is outlined in blue,
+   with the engine's evaluation and depth underneath.
+
+## Game logs
+
+With logging on (the default), each game the helper was switched on in is
+saved in the browser: the moves, each suggestion with its evaluation, and
+what was played and in which mode. The options page downloads them as JSON
+or deletes them. The last 100 games are kept.
+
+## How it's built and tested
+
+```text
+BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "clock 9x9 swap 81+7 5 5 4" ──▶ service worker
+                                              badge ◀──── {"action":"keep", ...} ◀──── c4web.wasm
+```
+
+- `src/page.js` runs in the page's own JavaScript world and only reads BGA's
+  game object (state, players, table options). `src/content.js` reads the
+  board, draws the badge and does the clicking. `src/bga.js` has the logic
+  that turns what the page shows into the engine's notation, with no DOM, so
+  it's unit tested on its own.
+- The engine is the WebAssembly module from `web/`, the same one as the
+  play page. Its `clock SIZE RULE SECONDS[+INCREMENT] ACTIONS...` command
+  thinks within a game clock.
+- CI builds the extension, runs the unit tests (including a recorded BGA
+  replay read back move for move and checked with the engine), then loads the
+  extension into Chromium against a mock BGA table: suggest never plays,
+  rated tables stay off, auto-play needs both locks and wins whole games,
+  swap and pie decisions under both ways BGA can recolour, and a misread
+  board stops auto-play. CI never touches the real BGA.
+
+```sh
+pnpm --filter extension test       # unit tests
+pnpm --filter extension test:e2e   # browser tests (needs: playwright install chromium)
+```
+
+The details of BGA's page were read from a public replay. A few haven't been
+checked at a live table yet: the labels BGA gives the pie and swap opening
+rules and Training mode, and the ids of its swap and confirm buttons (the
+extension matches them by name). If something doesn't line up, the badge says
+so rather than guessing; set the opening rule in the options if it can't read
+it.

@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Connect Four engine helper for BGA",
+  "short_name": "C4 helper",
+  "version": "0.1.0",
+  "description": "Shows the connect-four-engine's move on Board Game Arena's Connect Four, for friendly unrated games. Off until you switch it on at a table.",
+  "homepage_url": "https://connect4.allxsmith.com/docs/getting-started/bga-extension",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["storage"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "options_ui": { "page": "src/options.html", "open_in_tab": true },
+  "action": { "default_title": "Connect Four engine helper: options" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://boardgamearena.com/*",
+        "https://*.boardgamearena.com/*"
+      ],
+      "js": ["src/page.js"],
+      "world": "MAIN",
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://boardgamearena.com/*",
+        "https://*.boardgamearena.com/*"
+      ],
+      "js": ["src/bga.js", "src/content.js"],
+      "css": ["src/overlay.css"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

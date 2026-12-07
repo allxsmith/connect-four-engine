@@ -1,0 +1,77 @@
+name: Extension
+
+# The Chrome extension for Board Game Arena (extension/, issue #20): unit
+# tests for reading the page, the engine's answers in WebAssembly, then the
+# built extension in Chromium against a mock BGA table. CI never touches the
+# real boardgamearena.com: the browser tests route every BGA address to
+# extension/test/mock-table.html and block everything else.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'extension/**'
+      - 'engine/src/**'
+      - 'engine/book/**'
+      - 'engine/Cargo.toml'
+      - 'web/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/extension.yml'
+  pull_request:
+    paths:
+      - 'extension/**'
+      - 'engine/src/**'
+      - 'engine/book/**'
+      - 'engine/Cargo.toml'
+      - 'web/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/extension.yml'
+
+permissions: {}
+
+concurrency:
+  group: extension-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    # Playwright 1.57 has no browser build for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Formatting
+        run: pnpm format:check
+      - name: Build the extension (engine compiled to WebAssembly)
+        run: pnpm --filter extension build
+      - name: Unit tests (reading the page, the engine in WebAssembly)
+        run: pnpm --filter extension test
+      - name: Browser tests against a mock BGA table
+        run: |
+          pnpm --filter extension exec playwright install --with-deps chromium
+          pnpm --filter extension test:e2e
+      # The built extension, for loading unpacked in Chrome.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connect-four-bga-extension
+          path: extension/dist
+          retention-days: 30

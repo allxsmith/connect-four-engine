@@ -21,12 +21,18 @@
 //!   actions and the result, if any.
 //! * `think SIZE RULE MS [ACTIONS...]`: the engine's action for whoever is to
 //!   act, from its opening book or a search of at most `MS` milliseconds.
+//! * `clock SIZE RULE CLOCK [ACTIONS...]`: the same, with the time budget set
+//!   by the time manager ([`c4engine::clock`]) from a game clock: `CLOCK` is
+//!   the seconds left in the bank, or `seconds+increment` (`75+7`), as the
+//!   CLI's `--clock` takes it. The BGA extension uses this with the player's
+//!   real clock.
 //! * `new`: forget earlier searches (a new game).
 //! * `version`: the engine version and the book's size.
 //!
 //! The engine, its transposition table and the book live for as long as the
 //! module does, so searches in one game build on each other.
 
+use c4engine::clock::Clock;
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits};
 use c4engine::{Book, Color, Geometry};
@@ -41,6 +47,10 @@ const HASH_MB: usize = 32;
 
 /// The longest search a command may ask for.
 const MAX_MS: u64 = 60_000;
+
+/// Time held back on every move under `clock` for the browser and BGA's
+/// server: posting the move and its animation.
+const CLOCK_OVERHEAD_MS: u64 = 600;
 
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
@@ -98,7 +108,24 @@ fn dispatch(cmd: &str) -> Result<String, String> {
         }
         Some("think") => {
             let (game, ms) = game_from(&words[1..], true)?;
-            think_json(&game, ms)
+            let limits = Limits {
+                time: Some(Duration::from_millis(ms)),
+                ..Default::default()
+            };
+            think_json(&game, limits)
+        }
+        Some("clock") => {
+            // SIZE RULE CLOCK ACTIONS...: take the clock out, then read the
+            // game as `state` does.
+            if words.len() < 4 {
+                return Err("usage: clock SIZE RULE SECONDS[+INCREMENT] [ACTIONS...]".into());
+            }
+            let clock = Clock::parse(words[3])?;
+            let mut rest: Vec<&str> = words[1..3].to_vec();
+            rest.extend_from_slice(&words[4..]);
+            let (game, _) = game_from(&rest, false)?;
+            let limits = clock_limits(&clock, &game);
+            think_json(&game, limits)
         }
         Some("new") => {
             with_engine(Geometry::classic(), |e| e.clear());
@@ -228,23 +255,34 @@ fn state_json(game: &Game) -> String {
     s
 }
 
-fn think_json(game: &Game, ms: u64) -> Result<String, String> {
+/// Search limits from a game clock, kept under [`MAX_MS`].
+fn clock_limits(clock: &Clock, game: &Game) -> Limits {
+    let mut limits = clock.limits(&game.board, Duration::from_millis(CLOCK_OVERHEAD_MS));
+    let cap = Duration::from_millis(MAX_MS);
+    limits.time = limits.time.map(|t| t.min(cap));
+    limits.soft = limits.soft.map(|t| t.min(cap));
+    limits
+}
+
+fn think_json(game: &Game, limits: Limits) -> Result<String, String> {
     if game.outcome().is_some() {
         return Err("the game is over".into());
     }
     let geo = game.board.geometry();
-    let limits = Limits {
-        time: Some(Duration::from_millis(ms)),
-        ..Default::default()
-    };
+    let budget = limits.time.map_or(0, |t| t.as_millis());
     let choice = with_engine(geo, |e| choose_action(e, game, limits));
     let mut s = String::new();
     let _ = write!(
         s,
-        "{{\"ok\":true,\"action\":{},\"note\":{},\"source\":{}",
+        "{{\"ok\":true,\"action\":{},\"budgetMs\":{},\"note\":{},\"source\":{}",
         quote(&choice.action.to_string()),
+        budget,
         quote(&choice.note),
-        quote(if choice.info.is_some() { "search" } else { "book" })
+        quote(if choice.info.is_some() {
+            "search"
+        } else {
+            "book"
+        })
     );
     if let Some(info) = &choice.info {
         let pv: Vec<String> = info.pv.iter().map(|c| (c + 1).to_string()).collect();
@@ -351,6 +389,35 @@ mod tests {
             let action = s.split('"').nth(5).unwrap();
             let next = run(&format!("state {size} {rule} {actions} {action}"));
             assert!(next.starts_with("{\"ok\":true"), "{action}: {next}");
+        }
+    }
+
+    #[test]
+    fn clock_answers_within_the_bank() {
+        for (size, rule, clock, actions) in [
+            ("9x9", "swap", "60+5", "1 9 1 keep 5 5"),
+            ("10x10", "none", "30", "6 6 5"),
+            ("6x7", "pie", "0.5+0", "4 keep"),
+        ] {
+            let s = run(&format!("clock {size} {rule} {clock} {actions}"));
+            assert!(s.starts_with("{\"ok\":true,\"action\":"), "{s}");
+            let budget: f64 = s
+                .split("\"budgetMs\":")
+                .nth(1)
+                .and_then(|t| t.split(',').next())
+                .and_then(|t| t.parse().ok())
+                .expect("budgetMs");
+            let bank = clock.split('+').next().unwrap().parse::<f64>().unwrap() * 1000.0;
+            assert!(budget <= bank, "{size} {clock}: budget {budget} ms > bank");
+        }
+        for cmd in [
+            "clock",
+            "clock 9x9 swap",
+            "clock 9x9 swap soon",
+            "clock 9x9 swap 60 99",
+        ] {
+            let s = run(cmd);
+            assert!(s.starts_with("{\"ok\":false,\"error\":"), "{cmd}: {s}");
         }
     }
 
