@@ -11,6 +11,9 @@ Nothing is installed and nothing is sent to a server: the page downloads the
 engine once (about 440 KB, most of it the opening book) and every search runs
 on your machine.
 
+To keep it on your phone, [install the app](./install-app.mdx): the play page
+on your home screen, full screen, and working offline.
+
 ## Playing
 
 - **Board** and **Opening rule** set up the game. Changing either starts a new

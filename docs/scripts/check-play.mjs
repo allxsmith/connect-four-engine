@@ -1,6 +1,9 @@
 // Checks the play page on a running docs site: the engine (WebAssembly, in a
 // web worker) loads, opens a game, answers a move and makes a swap decision,
-// and the page explains the pie and swap openings as they happen.
+// and the page explains the pie and swap openings as they happen. Then the
+// installable app: the manifest, the service worker, a reload with no network
+// that still plays, and the Install button as Chrome with an install dialog,
+// as a browser without one and as Safari on an iPhone.
 // Takes screenshots of the page along the way.
 //
 //   pnpm --filter docs build && pnpm --filter docs serve --port 3000 --no-open &
@@ -10,7 +13,7 @@
 // CI runs this on pull requests that touch the docs, the engine or web/.
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 
 const base = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const out = process.argv[3] || 'screenshots';
@@ -143,6 +146,135 @@ try {
       path: path.join(out, 'play-10x10-pie-mobile.png'),
       fullPage: true,
     });
+    await context.close();
+  }
+
+  // 4. The installable app, on a phone-sized screen: the service worker keeps
+  // the page and the engine, so a reload with the network off still plays.
+  {
+    const { context, page } = await open('light', { width: 390, height: 844 });
+    const manifest = await page.evaluate(async () => {
+      const link = document.querySelector('link[rel="manifest"]');
+      return (await fetch(link.href)).json();
+    });
+    check(
+      manifest.start_url === 'play' && manifest.display === 'standalone',
+      'the page links the app manifest (starts on /play, full screen)'
+    );
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(
+      () => !!navigator.serviceWorker.controller,
+      null,
+      {
+        timeout: TIMEOUT,
+      }
+    );
+    check(true, 'the service worker installs and controls the page');
+    const kept = await page.evaluate(async () => {
+      const urls = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) urls.push(req.url);
+      }
+      return urls;
+    });
+    check(
+      kept.some((u) => /\/assets\/wasm\/c4web\.[0-9a-f]+\.wasm$/.test(u)) &&
+        kept.some((u) => u.endsWith('/play')),
+      `the service worker keeps the play page and the engine (${kept.length} files)`
+    );
+
+    // Manual steps: headless Chromium offers no install dialog.
+    const install = page.getByRole('button', { name: 'Install the app' });
+    await page.locator('[data-install-state="manual"]').waitFor();
+    await install.click();
+    await page.getByText('Chrome on Android:').waitFor({ timeout: TIMEOUT });
+    check(
+      /Chrome on Android/.test(
+        await page
+          .getByRole('region', { name: 'Install the app' })
+          .textContent()
+      ),
+      'without an install dialog, the button shows the menu steps'
+    );
+
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'load' });
+    await select(page, 'size', '6x7');
+    await select(page, 'rule', 'none');
+    await select(page, 'seat', 'second');
+    await waitStatus(page, /Your move/);
+    await page.getByRole('button', { name: 'Drop a disc in column 4' }).click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('aside ol li').length === 3,
+      null,
+      { timeout: TIMEOUT }
+    );
+    await waitStatus(page, /Your move/);
+    check(true, 'offline, the play page reloads and the engine plays');
+    await page.screenshot({ path: path.join(out, 'play-offline-mobile.png') });
+    await page.goto(`${base}/`, { waitUntil: 'load' });
+    check(
+      (await page.locator('h1').count()) > 0,
+      'offline, the home page opens from the cache'
+    );
+    await context.setOffline(false);
+    await context.close();
+  }
+
+  // 5. The Install button where the browser has an install dialog (Chrome,
+  // Edge, Samsung Internet): it opens that dialog. The test stands in for
+  // the browser's beforeinstallprompt event.
+  {
+    const { context, page } = await open('dark', { width: 412, height: 915 });
+    await page.evaluate(() => {
+      const e = new Event('beforeinstallprompt', { cancelable: true });
+      e.prompt = async () => {
+        window.installPrompted = true;
+      };
+      e.userChoice = Promise.resolve({ outcome: 'dismissed', platform: 'web' });
+      window.dispatchEvent(e);
+    });
+    await page.locator('[data-install-state="prompt"]').waitFor();
+    await page.getByRole('button', { name: 'Install the app' }).click();
+    await page.waitForFunction(() => window.installPrompted === true);
+    check(true, "the button opens the browser's install dialog");
+    await page
+      .getByText(/Not installed\. You can install it any time/)
+      .waitFor({ timeout: TIMEOUT });
+    check(true, 'a dismissed dialog says how to install later');
+    await context.close();
+  }
+
+  // 6. Safari on an iPhone has no install dialog: the button shows the Add to
+  // Home Screen steps.
+  {
+    const context = await browser.newContext({
+      ...devices['iPhone 13'],
+      colorScheme: 'light',
+      reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+    await page.goto(`${base}/docs/getting-started/install-app`, {
+      waitUntil: 'networkidle',
+    });
+    await page.locator('[data-install-state="ios"]').waitFor();
+    await page.getByRole('button', { name: 'Install the app' }).click();
+    await page
+      .getByRole('region', { name: 'Install the app' })
+      .getByText('Add to Home Screen', { exact: true })
+      .waitFor({ timeout: TIMEOUT });
+    const steps = await page
+      .getByRole('region', { name: 'Install the app' })
+      .textContent();
+    check(
+      /Add to Home Screen/.test(steps) && /Share/.test(steps),
+      'on an iPhone, the button shows the Add to Home Screen steps'
+    );
+    await page
+      .getByRole('region', { name: 'Install the app' })
+      .screenshot({ path: path.join(out, 'install-iphone.png') });
     await context.close();
   }
 

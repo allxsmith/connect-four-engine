@@ -36,7 +36,20 @@ If a pull request has no preview comment, check that it comes from a branch
 in this repository (not a fork), that it changes a file under `docs/`, and that
 the `Preview deployment` job ran.
 
-## One-time setup
+## Caching and the installed app
+
+`docs/static/_headers` tells Cloudflare how long browsers may keep each file.
+Everything under `/assets/` has a content hash in its name and is kept for a
+year; everything else, the HTML pages and `sw.js` included, is checked on
+every visit.
+
+The site is also an [installable app](./install-app.mdx) with a service
+worker, `sw.js`, written by the build with a version made from the files it
+keeps offline. Every deploy that changes the play page, the engine or the
+site's scripts makes a new `sw.js`, so installed apps pick up the new site the
+next time they open online. Previews on `pages.dev` are separate sites, with
+their own service worker and cache, so trying a preview never touches the
+live app.
 
 These steps are already done for this repository, except where marked. They
 are here so the setup can be rebuilt or copied.

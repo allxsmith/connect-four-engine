@@ -122,6 +122,10 @@ jobs:
         run: pnpm format:check
       - name: Build (broken links fail it)
         run: pnpm build
+      # The manifest, the app icons and the service worker's offline list
+      # (docs/docs/getting-started/install-app.mdx).
+      - name: Installable app
+        run: pnpm --filter docs check:pwa
 
       # Pictures of the built site for reviewing a pull request, kept as a
       # workflow artifact for a week.

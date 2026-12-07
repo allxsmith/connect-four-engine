@@ -1,6 +1,7 @@
 import BrowserOnly from '@docusaurus/BrowserOnly';
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
+import InstallApp from '@site/src/components/InstallApp';
 import styles from './play.module.css';
 
 export default function Play() {
@@ -18,6 +19,7 @@ export default function Play() {
           about the <Link to="/docs/variants/opening-rules">opening rules</Link>{' '}
           if pie and swap are new to you.
         </p>
+        <InstallApp hideInApp />
         <BrowserOnly fallback={<p>Loading the engine…</p>}>
           {() => {
             const PlayEngine =

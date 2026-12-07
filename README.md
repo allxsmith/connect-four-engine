@@ -8,7 +8,9 @@ and a time manager for BGA clocks.
 
 **Play it in your browser** at
 [connect4.allxsmith.com/play](https://connect4.allxsmith.com/play): the same
-engine compiled to WebAssembly, every BGA size and opening rule.
+engine compiled to WebAssembly, every BGA size and opening rule. It installs
+as an app on a phone's home screen and plays offline
+([how](https://connect4.allxsmith.com/docs/getting-started/install-app)).
 
 **On Board Game Arena**, a Chrome extension (`extension/`) shows the engine's
 move at friendly, unrated tables, with auto-play as an opt-in: see

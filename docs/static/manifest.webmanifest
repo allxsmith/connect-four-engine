@@ -1,0 +1,45 @@
+{
+  "id": "play",
+  "name": "Connect Four Engine",
+  "short_name": "Connect Four",
+  "description": "Play Connect Four against a Rust engine on every Board Game Arena size, with the pie and swap openings. Works offline.",
+  "start_url": "play",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#1d4ed8",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "img/app/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/app/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "img/app/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Play the engine",
+      "url": "play",
+      "icons": [{ "src": "img/app/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "How it works",
+      "url": "docs/how-it-works/overview",
+      "icons": [{ "src": "img/app/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
