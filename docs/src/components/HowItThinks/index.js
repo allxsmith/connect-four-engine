@@ -6,7 +6,7 @@ const STEPS = [
   {
     n: '1',
     title: 'Search',
-    text: 'Negamax alpha-beta with iterative deepening, late move reductions, a transposition table and Connect Four pruning: take a win, block a threat, never play under one.',
+    text: 'Negamax alpha-beta with iterative deepening, late move reductions, a transposition table and Connect Four pruning: take a win, block a threat, never play under one. Late in the game an exact solver proves the result first.',
     to: '/docs/how-it-works/search',
   },
   {

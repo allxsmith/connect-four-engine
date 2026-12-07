@@ -288,13 +288,14 @@ fn think_json(game: &Game, limits: Limits) -> Result<String, String> {
         let pv: Vec<String> = info.pv.iter().map(|c| (c + 1).to_string()).collect();
         let _ = write!(
             s,
-            ",\"score\":{},\"scoreText\":{},\"depth\":{},\"nodes\":{},\"ms\":{},\"solved\":{},\"pv\":[{}]",
+            ",\"score\":{},\"scoreText\":{},\"depth\":{},\"nodes\":{},\"ms\":{},\"solved\":{},\"proven\":{},\"pv\":[{}]",
             info.score,
             quote(&describe_score(info.score, game.board.plies())),
             info.depth,
             info.nodes,
             info.elapsed.as_millis(),
             info.solved,
+            info.proven.map_or("null".to_string(), |v| quote(v.name())),
             pv.join(",")
         );
     }

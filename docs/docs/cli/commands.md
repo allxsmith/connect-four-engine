@@ -34,6 +34,12 @@ variation.
 on four threads that share one hash table
 ([Several threads](../how-it-works/search.md#several-threads-lazy-smp)).
 
+Late in a game the search first runs the endgame solver, and `analyze` then
+names the proven result, for example `(endgame solver: win)`. It starts at
+36 empty cells (44 on 10x10); `--search default,endgame=off` turns it off and
+`endgame=40` moves the threshold
+([The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play)).
+
 `--time`, `--depth` and `--solve` set how long it searches; `--solve` runs
 until the result is exact. `--wdl` proves a 6x7 position won, drawn or lost
 with the [solver](../how-it-works/search.md#solving-positions).

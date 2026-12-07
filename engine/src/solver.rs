@@ -7,6 +7,7 @@
 //! book uses it to put proven results into the 6x7 book.
 
 use crate::board::{winning_cells, Board, MAX_COLS};
+use crate::time::Instant;
 
 /// Game-theoretic value for the side to move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,12 +47,17 @@ struct Slot {
     key: u64,
     lower: i8,
     upper: i8,
+    /// Column of the move that last proved a bound, tried first next time.
+    best: u8,
 }
+
+const NO_BEST: u8 = u8::MAX;
 
 const EMPTY: Slot = Slot {
     key: 0,
     lower: -1,
     upper: 1,
+    best: NO_BEST,
 };
 
 /// A proven result and a move that achieves it.
@@ -69,6 +75,7 @@ pub struct Solver {
     mask: usize,
     nodes: u64,
     node_limit: Option<u64>,
+    deadline: Option<Instant>,
     stop: bool,
 }
 
@@ -85,7 +92,57 @@ impl Solver {
             mask: n - 1,
             nodes: 0,
             node_limit: None,
+            deadline: None,
             stop: false,
+        }
+    }
+
+    /// Stop any solve that is still running at `deadline` (as if its node
+    /// limit had run out). `None` removes the deadline.
+    pub fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
+    }
+
+    /// Prove the position and find every move that keeps the proven result,
+    /// within one node budget for the whole job. A lost position gives all
+    /// legal moves (they all lose). If the budget runs out after the
+    /// position's value and at least one move keeping it are proven, the
+    /// moves proven so far are returned; before that, `None`.
+    pub fn best_moves(
+        &mut self,
+        b: &Board,
+        node_limit: Option<u64>,
+    ) -> Option<(Wdl, Vec<usize>, u64)> {
+        let mut used = 0u64;
+        let left = |used: u64| node_limit.map(|l| l.saturating_sub(used).max(1));
+        let value = self.value(b, left(used))?;
+        used += self.nodes;
+        let moves = ordered_columns(b);
+        if value == Wdl::Loss {
+            return Some((value, moves, used));
+        }
+        if let Some(&c) = moves.iter().find(|&&c| b.is_winning_move(c)) {
+            return Some((Wdl::Win, vec![c], used));
+        }
+        let mut keep = Vec::new();
+        for &c in &moves {
+            if node_limit.is_some_and(|l| used >= l) {
+                break;
+            }
+            let mut child = *b;
+            child.play(c);
+            let v = self.value(&child, left(used)).map(Wdl::flip);
+            used += self.nodes;
+            match v {
+                Some(v) if v == value => keep.push(c),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        if keep.is_empty() {
+            None
+        } else {
+            Some((value, keep, used))
         }
     }
 
@@ -174,6 +231,11 @@ impl Solver {
                     self.stop = true;
                 }
             }
+            if let Some(d) = self.deadline {
+                if Instant::now() >= d {
+                    self.stop = true;
+                }
+            }
         }
     }
 
@@ -211,7 +273,9 @@ impl Solver {
 
         let key = b.hash();
         let slot = self.table[(key as usize) & self.mask];
+        let mut hash_move = NO_BEST;
         if slot.key == key {
+            hash_move = slot.best;
             if slot.lower >= beta {
                 return slot.lower;
             }
@@ -237,7 +301,8 @@ impl Solver {
             let col = geo.col_of(cell.trailing_zeros() as usize) as i32;
             let threats = winning_cells(mine | cell, mask | cell, full, stride).count_ones() as i32;
             let centre = geo.cols as i32 - (2 * col - (geo.cols as i32 - 1)).abs();
-            list[n] = (threats * 64 + centre, cell);
+            let first = if col as u8 == hash_move { 1 << 20 } else { 0 };
+            list[n] = (first + threats * 64 + centre, cell);
             n += 1;
         }
         for i in 1..n {
@@ -250,6 +315,7 @@ impl Solver {
 
         let alpha_orig = alpha;
         let mut best = -2i8;
+        let mut best_col = NO_BEST;
         for &(_, cell) in &list[..n] {
             let mut child = *b;
             child.play_cell(cell);
@@ -259,6 +325,7 @@ impl Solver {
             }
             if v > best {
                 best = v;
+                best_col = geo.col_of(cell.trailing_zeros() as usize) as u8;
             }
             if v > alpha {
                 alpha = v;
@@ -269,20 +336,27 @@ impl Solver {
         }
 
         let s = &mut self.table[(key as usize) & self.mask];
-        let (mut lower, mut upper) = if s.key == key {
-            (s.lower, s.upper)
+        let (mut lower, mut upper, mut keep_col) = if s.key == key {
+            (s.lower, s.upper, s.best)
         } else {
-            (-1, 1)
+            (-1, 1, NO_BEST)
         };
         if best <= alpha_orig {
             upper = upper.min(best);
         } else if best >= beta {
             lower = lower.max(best);
+            keep_col = best_col;
         } else {
             lower = best;
             upper = best;
+            keep_col = best_col;
         }
-        *s = Slot { key, lower, upper };
+        *s = Slot {
+            key,
+            lower,
+            upper,
+            best: keep_col,
+        };
         best
     }
 }

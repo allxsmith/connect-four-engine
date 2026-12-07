@@ -12,6 +12,7 @@
 use crate::board::{winning_cells, Board, Geometry, MAX_COLS};
 use crate::book::Book;
 use crate::eval::{EvalWeights, Evaluator};
+use crate::solver::{Solver, Wdl};
 use crate::time::Instant;
 use crate::tt::{Bound, TranspositionTable, NO_MOVE};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -23,6 +24,27 @@ use std::time::Duration;
 pub const MATE: i32 = 1_000_000;
 pub const INF: i32 = MATE + 1;
 const MATE_BOUND: i32 = MATE - 1000;
+/// Size of the endgame solver's table (smaller in the browser).
+#[cfg(not(target_arch = "wasm32"))]
+const SOLVER_MB: usize = 64;
+#[cfg(target_arch = "wasm32")]
+const SOLVER_MB: usize = 16;
+
+/// [`SearchOptions::endgame`] value for "each board size's own threshold".
+pub const ENDGAME_AUTO: u32 = u32::MAX;
+
+/// The empty-cell count at or below which the endgame solver runs by
+/// default on a board, picked by measurement (see the search page).
+pub fn endgame_threshold(geo: Geometry) -> u32 {
+    match (geo.rows, geo.cols) {
+        (10, 10) => 44,
+        _ => 36,
+    }
+}
+/// Solver budget for a search limited only by depth.
+const DEPTH_ONLY_SOLVER_NODES: u64 = 2_000_000;
+/// Depth of the short search when the solver leaves a single move.
+const ONE_MOVE_DEPTH: u32 = 8;
 
 #[inline]
 pub fn is_mate_score(s: i32) -> bool {
@@ -110,6 +132,12 @@ pub struct SearchOptions {
     /// result is played; the others fill the table, half of them one ply
     /// deeper. Ignored in WebAssembly, which runs on one thread.
     pub threads: u32,
+    /// Endgame solver: with this many empty cells or fewer, the weak solver
+    /// ([`crate::solver`]) first proves the position within part of the
+    /// move's budget, and the search then chooses only among the moves that
+    /// keep the proven result (0 = off, [`ENDGAME_AUTO`] = the board
+    /// size's own threshold, see [`endgame_threshold`]).
+    pub endgame: u32,
 }
 
 impl SearchOptions {
@@ -124,11 +152,12 @@ impl SearchOptions {
             killers: false,
             two_way_hash: false,
             threads: 1,
+            endgame: 0,
         }
     }
 
     /// `classic` or `default`, then any of `lmr`, `killers`, `two-way-hash`
-    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads` (numbers), as
+    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads`, `endgame` (numbers), as
     /// `name=value` after commas: `default,lmr=off`.
     pub fn parse(spec: &str) -> Result<SearchOptions, String> {
         let mut parts = spec.split(',').map(str::trim);
@@ -161,6 +190,13 @@ impl SearchOptions {
                 "killers" => o.killers = on()?,
                 "two-way-hash" => o.two_way_hash = on()?,
                 "threads" => o.threads = num()?.clamp(1, 256) as u32,
+                "endgame" => {
+                    o.endgame = match value {
+                        "auto" => ENDGAME_AUTO,
+                        "off" => 0,
+                        _ => num()?.clamp(0, 200) as u32,
+                    }
+                }
                 _ => return Err(format!("unknown search option '{name}'")),
             }
         }
@@ -171,11 +207,15 @@ impl SearchOptions {
 impl Default for SearchOptions {
     /// The engine's search: `classic` plus every feature that won its own
     /// match (issue #22). So far that is late move reductions, from the
-    /// fourth move in the list with at least 3 plies left. Killers, aspiration
-    /// windows and two-entry buckets did not win theirs and stay off.
+    /// fourth move in the list with at least 3 plies left, and the endgame
+    /// solver at each size's own threshold (issue #26), which only ever
+    /// narrows the choice to moves that keep a proven result. Killers,
+    /// aspiration windows and two-entry buckets did not win their matches
+    /// and stay off.
     fn default() -> SearchOptions {
         SearchOptions {
             lmr: true,
+            endgame: ENDGAME_AUTO,
             ..SearchOptions::classic()
         }
     }
@@ -187,14 +227,19 @@ impl std::fmt::Display for SearchOptions {
         let on = |b: bool| if b { "on" } else { "off" };
         write!(
             f,
-            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={}",
+            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={},endgame={}",
             on(self.lmr),
             self.lmr_depth,
             self.lmr_moves,
             self.aspiration,
             on(self.killers),
             on(self.two_way_hash),
-            self.threads
+            self.threads,
+            if self.endgame == ENDGAME_AUTO {
+                "auto".to_string()
+            } else {
+                self.endgame.to_string()
+            }
         )
     }
 }
@@ -213,6 +258,9 @@ pub struct SearchInfo {
     pub pv: Vec<usize>,
     /// True when the score is exact for perfect play (a forced result was proven).
     pub solved: bool,
+    /// The result the endgame solver proved for the side to move, when it
+    /// ran and finished in time (see [`SearchOptions::endgame`]).
+    pub proven: Option<Wdl>,
 }
 
 impl SearchInfo {
@@ -250,6 +298,10 @@ pub struct Engine {
     /// False while threads share the table: the main thread starts the
     /// search's age once, before the helpers start.
     own_age: bool,
+    /// The endgame solver, made on first use and kept between moves.
+    solver: Option<Solver>,
+    /// Root moves the main thread may choose from (set by the endgame solver).
+    root_filter: Option<Vec<usize>>,
 }
 
 impl Engine {
@@ -276,6 +328,8 @@ impl Engine {
             abort: None,
             depth_offset: 0,
             own_age: true,
+            solver: None,
+            root_filter: None,
         }
     }
 
@@ -323,6 +377,9 @@ impl Engine {
         self.tt.clear();
         self.history = [[0; MAX_COLS]; 2];
         self.killers.iter_mut().for_each(|k| *k = [NO_MOVE; 2]);
+        if let Some(s) = &mut self.solver {
+            s.clear();
+        }
     }
 
     fn ensure_geometry(&mut self, geo: Geometry) {
@@ -336,6 +393,7 @@ impl Engine {
             };
             self.eval = Evaluator::new(geo, w);
             self.killers = vec![[NO_MOVE; 2]; geo.cells() + 2];
+            self.solver = None;
             self.clear();
         }
     }
@@ -348,11 +406,76 @@ impl Engine {
 
     /// Find the best move for the side to move.
     pub fn search(&mut self, board: &Board, limits: Limits) -> SearchInfo {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.options.threads > 1 && !board.is_over() {
-            return self.search_smp(board, limits);
+        let start = Instant::now();
+        self.ensure_geometry(board.geometry());
+        let endgame = self.endgame(board, &limits);
+        let mut limits = limits;
+        if let Some((_, moves, used)) = &endgame {
+            let spent = start.elapsed();
+            limits.nodes = limits.nodes.map(|n| n.saturating_sub(*used).max(1));
+            limits.time = limits.time.map(|t| t.saturating_sub(spent));
+            limits.soft = limits.soft.map(|t| t.saturating_sub(spent));
+            if moves.len() == 1 {
+                // Nothing to choose: a short search for the score and line.
+                limits.depth = Some(
+                    limits
+                        .depth
+                        .map_or(ONE_MOVE_DEPTH, |d| d.min(ONE_MOVE_DEPTH)),
+                );
+            }
+            self.root_filter = Some(moves.clone());
         }
-        self.search_thread(board, limits)
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut info = if self.options.threads > 1 && !board.is_over() {
+            self.search_smp(board, limits)
+        } else {
+            self.search_thread(board, limits)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let mut info = self.search_thread(board, limits);
+        self.root_filter = None;
+        if let Some((value, _, nodes)) = endgame {
+            info.proven = Some(value);
+            info.nodes += nodes;
+            info.elapsed = start.elapsed();
+        }
+        info
+    }
+
+    /// The endgame solver's part of a search: with few enough empty cells,
+    /// prove the position within part of the budget and return its result,
+    /// the moves that keep it (every legal move when it is lost) and the
+    /// solver's nodes. `None` when it is off, not needed or out of budget.
+    fn endgame(&mut self, board: &Board, limits: &Limits) -> Option<(Wdl, Vec<usize>, u64)> {
+        let n = match self.options.endgame {
+            ENDGAME_AUTO => endgame_threshold(board.geometry()),
+            n => n,
+        };
+        let empties = board.geometry().cells() as u32 - board.plies();
+        if n == 0 || empties > n || board.is_over() {
+            return None;
+        }
+        let me = board.side_to_move();
+        if board.threats(me) & board.playable_cells() != 0 {
+            return None; // the search plays the win at once
+        }
+        let unlimited = limits.time.is_none() && limits.nodes.is_none() && limits.soft.is_none();
+        if unlimited && limits.depth.is_none() {
+            return None; // a full solve: the search proves it itself
+        }
+        // Half of the move's time and nodes; a search limited only by depth
+        // gets a fixed node budget.
+        let budget = limits.soft.or(limits.time).map(|t| t / 2);
+        let nodes = match limits.nodes {
+            Some(n) => Some(n / 2),
+            None if budget.is_none() => Some(DEPTH_ONLY_SOLVER_NODES),
+            None => None,
+        };
+        let solver = self.solver.get_or_insert_with(|| Solver::new(SOLVER_MB));
+        solver.set_deadline(budget.map(|t| Instant::now() + t));
+        let found = solver.best_moves(board, nodes);
+        solver.set_deadline(None);
+        found
     }
 
     /// Lazy SMP: helper threads search the same position into the shared
@@ -437,6 +560,7 @@ impl Engine {
             elapsed: Duration::ZERO,
             pv: vec![],
             solved: false,
+            proven: None,
         };
         if board.winner().is_some() || board.is_full() {
             info.solved = true;
@@ -460,6 +584,12 @@ impl Engine {
         // Root order: centre first; refined after each iteration.
         let geo = board.geometry();
         let mut root_moves = legal.clone();
+        if let Some(keep) = &self.root_filter {
+            root_moves.retain(|m| keep.contains(m));
+            if root_moves.is_empty() {
+                root_moves = legal.clone();
+            }
+        }
         root_moves.sort_by_key(|&c| (2 * c as i32 - (geo.cols as i32 - 1)).abs());
         info.best_move = Some(root_moves[0]);
 

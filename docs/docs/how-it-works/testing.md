@@ -22,6 +22,10 @@ of them search or play full games. They cover:
 - tactics, the pie and swap flows, the swap decision, opening choice, and full
   games under every rule and size;
 - the win/draw/loss solver against brute force on 150 random 6x7 endgames;
+- the endgame solver in play: on late 9x9 and 10x10 positions it proves the
+  result and plays only moves that keep it, stays off above its threshold and
+  when switched off, and falls back to the search when the budget is too
+  small;
 - the evaluation: the hand-made preset reproduces the stage 1 scores exactly,
   features are mirror symmetric, the fast window counting matches a
   one-window-at-a-time count on every size from 4x4 to 10x10, and every BGA
