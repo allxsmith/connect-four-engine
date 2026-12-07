@@ -1,0 +1,17 @@
+[package]
+name = "connect-four-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The Connect Four engine compiled to WebAssembly for the docs site's play page"
+publish = false
+
+[lib]
+name = "c4web"
+path = "src/lib.rs"
+# cdylib is the .wasm module; rlib lets `cargo test` run the same code natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+connect-four-engine = { path = "../engine" }

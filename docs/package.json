@@ -5,13 +5,15 @@
   "description": "Documentation site for the Connect Four engine",
   "scripts": {
     "docusaurus": "docusaurus",
-    "start": "docusaurus start",
-    "build": "docusaurus build",
+    "start": "node scripts/build-wasm.mjs && docusaurus start",
+    "build": "node scripts/build-wasm.mjs && docusaurus build",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
     "swizzle": "docusaurus swizzle",
     "gen:cli": "node scripts/gen-cli-docs.mjs",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "check:play": "node scripts/check-play.mjs"
   },
   "dependencies": {
     "@docusaurus/core": "^3.10.2",

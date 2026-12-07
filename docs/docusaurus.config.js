@@ -61,6 +61,8 @@ const config = {
   plugins: [
     // Writes robots.txt with the site's own sitemap and llms.txt addresses.
     './src/plugins/robots-txt.js',
+    // Hashed file name for the engine's WebAssembly module (the play page).
+    './src/plugins/wasm-asset.js',
     [
       'docusaurus-plugin-llms',
       {
@@ -106,9 +108,9 @@ const config = {
       announcementBar: {
         // Docusaurus remembers a dismissal by id: give every new announcement
         // a new id, or readers who closed the last one never see it.
-        id: 'docs-site-launch-2026-12',
+        id: 'play-in-browser-2026-12',
         content:
-          'New: the engine has a docs site. Start with <a href="/docs/getting-started/intro">Getting started</a> or the <a href="/docs/variants/board-sizes">BGA variants</a>.',
+          'New: <a href="/play">play the engine in your browser</a>, on every BGA size with pie and swap.',
         isCloseable: true,
       },
       image: 'img/social-card.png',
@@ -171,6 +173,12 @@ const config = {
             label: 'Roadmap',
           },
           {
+            to: '/play',
+            label: 'Play',
+            position: 'right',
+            className: 'header-play-link',
+          },
+          {
             href: repo,
             position: 'right',
             className: 'header-github-link',
@@ -191,6 +199,7 @@ const config = {
             title: 'Docs',
             items: [
               { label: 'Getting started', to: '/docs/getting-started/intro' },
+              { label: 'Play the engine', to: '/play' },
               { label: 'BGA variants', to: '/docs/variants/board-sizes' },
               { label: 'How it works', to: '/docs/how-it-works/overview' },
               { label: 'CLI reference', to: '/docs/cli/usage' },

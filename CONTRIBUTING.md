@@ -16,6 +16,7 @@ is on the site: `docs/docs/getting-started/contributing.md`.
 cargo build --release
 cargo test --release
 cargo clippy --all-targets -- -D warnings
+cargo build --release --target wasm32-unknown-unknown -p connect-four-web
 
 pnpm install --frozen-lockfile
 pnpm gen:cli:check      # the CLI usage page matches engine/src/main.rs
@@ -23,5 +24,6 @@ pnpm format:check
 pnpm build              # strict: broken links fail the build
 ```
 
-CI runs the same checks: the Rust job when `engine/` or `Cargo.*` change, the
-docs job when `docs/`, `engine/src/main.rs` or the pnpm files change.
+CI runs the same checks: the Rust job when `engine/`, `web/` or `Cargo.*`
+change, the docs job when `docs/`, the engine, `web/` or the pnpm files
+change (the site builds the engine for its play page).

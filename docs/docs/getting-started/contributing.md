@@ -37,6 +37,7 @@ Run what CI runs before you push:
 cargo build --release
 cargo test --release
 cargo clippy --release --all-targets -- -D warnings
+cargo build --release --target wasm32-unknown-unknown -p connect-four-web
 pnpm install
 pnpm gen:cli:check
 pnpm format:check

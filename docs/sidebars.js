@@ -7,6 +7,7 @@ const sidebars = {
     'getting-started/intro',
     'getting-started/install',
     'getting-started/first-game',
+    'getting-started/play-in-browser',
     'getting-started/contributing',
     'getting-started/hosting',
   ],

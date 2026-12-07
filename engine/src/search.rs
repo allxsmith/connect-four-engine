@@ -12,9 +12,10 @@
 use crate::board::{winning_cells, Board, Geometry, MAX_COLS};
 use crate::book::Book;
 use crate::eval::{EvalWeights, Evaluator};
+use crate::time::Instant;
 use crate::tt::{Bound, TranspositionTable, NO_MOVE};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Score of a win on the next ply is `MATE - (plies + 1)`: wins are scored by
 /// the absolute ply they happen on, so they are stable in the transposition table.

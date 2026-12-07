@@ -116,6 +116,26 @@
   background-color: var(--ifm-color-primary);
 }
 
+/* "Play" in the navbar: a red disc-coloured pill, the site's call to action. */
+.navbar .header-play-link {
+  margin-right: 0.5rem;
+  padding: 0.3rem 0.95rem;
+  border-radius: 999px;
+  background: var(--c4-red);
+  color: #fff;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+}
+.navbar .header-play-link:hover {
+  background: var(--c4-red-deep);
+  color: #fff;
+}
+@media (max-width: 996px) {
+  .navbar-sidebar .header-play-link {
+    margin: 0.25rem 0;
+  }
+}
+
 /* The announcement bar: diagonal stripes in the two disc colours. */
 .theme-announcement-bar {
   background: repeating-linear-gradient(
