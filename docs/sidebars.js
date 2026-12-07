@@ -23,6 +23,7 @@ const sidebars = {
     'how-it-works/bitboards',
     'how-it-works/search',
     'how-it-works/evaluation',
+    'how-it-works/neural-eval',
     'how-it-works/time-manager',
     'how-it-works/tuning',
     'how-it-works/testing',

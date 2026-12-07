@@ -44,6 +44,8 @@ USAGE:
                 [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
   c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
                 [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
+  c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
+                [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
@@ -58,7 +60,9 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
   lmr-moves, aspiration, killers, two-way-hash, threads, endgame=auto|off|N;
   classic is the search before late move reductions, killers, two-way hash
-  buckets and the endgame solver).
+  buckets and the endgame solver),
+  --eval classic|net|PATH (the evaluation: weighted features, the size's
+  built-in network, or a network file from c4 tune net).
   In a match, --a-book, --b-book, --a-search and --b-search set each side's.
 
 Matches use every core unless --threads says otherwise, and play the same
@@ -155,6 +159,15 @@ impl Args {
         let search_key = key.replace("book", "search");
         if let Some(spec) = self.get(&search_key).or_else(|| self.get("search")) {
             e.set_options(SearchOptions::parse(spec)?);
+        }
+        // --eval for every engine; in a match --a-eval and --b-eval.
+        let eval_key = key.replace("book", "eval");
+        if let Some(spec) = self.get(&eval_key).or_else(|| self.get("eval")) {
+            e.set_eval(c4engine::search::EvalKind::parse(spec)?);
+        } else if weights == EvalWeights::tuned(geo) {
+            // The tuned evaluation is the size's built-in network where it
+            // has one; other weights mean the weighted features.
+            e.set_eval(c4engine::search::EvalKind::Net);
         }
         Ok(e)
     }
@@ -564,7 +577,10 @@ fn cmd_tune(sub: &str, args: &Args) -> Result<(), String> {
         "gen" => cmd_tune_gen(args),
         "fit" => cmd_tune_fit(args),
         "spsa" => cmd_tune_spsa(args),
-        other => Err(format!("unknown tune command '{other}' (gen, fit or spsa)")),
+        "net" => cmd_tune_net(args),
+        other => Err(format!(
+            "unknown tune command '{other}' (gen, fit, spsa or net)"
+        )),
     }
 }
 
@@ -613,6 +629,52 @@ fn cmd_tune_gen(args: &Args) -> Result<(), String> {
         "{geo}: {} positions from {games} games (positions by result: Red won {r}, Yellow won {y}, drawn {dr}) -> {out}",
         samples.len()
     );
+    Ok(())
+}
+
+fn cmd_tune_net(args: &Args) -> Result<(), String> {
+    use c4engine::nnue::{train, TrainConfig};
+    let geo = args.size("9x9")?;
+    let files = args
+        .get("data")
+        .ok_or("--data FILE[,FILE...] is required")?;
+    let out = args.get("out").ok_or("--out NET is required")?;
+    let mut samples = vec![];
+    for f in files.split(',').filter(|f| !f.is_empty()) {
+        samples.extend(tune::load(f, geo)?);
+    }
+    let (train_s, valid_s) = tune::split_samples(&samples, args.num("valid-every", 10)?);
+    let ks = tune::fit_score_k(&train_s);
+    let cfg = TrainConfig {
+        hidden: args
+            .num("hidden", 64usize)?
+            .clamp(1, c4engine::nnue::MAX_HIDDEN),
+        epochs: args.num("epochs", 10)?,
+        batch: args.num("batch", 1024usize)?.max(1),
+        lr: args.num("lr", 0.001f32)?,
+        lambda: args.num("lambda", 0.5)?,
+        threads: args.num("threads", 4usize)?,
+        seed: args.num("seed", 1)?,
+    };
+    eprintln!(
+        "{geo}: {} training and {} validation positions, {} hidden, score k = {ks:.6}",
+        train_s.len(),
+        valid_s.len(),
+        cfg.hidden
+    );
+    let t = std::time::Instant::now();
+    let net = train(geo, &train_s, &valid_s, ks, &cfg, &mut |r| {
+        eprintln!(
+            "epoch {:>3}: train {:.6}  valid {:.6}  ({:.0}s)",
+            r.epoch,
+            r.train_error,
+            r.valid_error,
+            t.elapsed().as_secs_f64()
+        );
+    });
+    let bytes = net.save_quantised(ks);
+    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!("wrote {out} ({} bytes)", bytes.len());
     Ok(())
 }
 

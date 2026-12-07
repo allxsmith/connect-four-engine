@@ -6,6 +6,7 @@
 //! * [`search`]: negamax alpha-beta with iterative deepening, PVS and a
 //!   Zobrist transposition table.
 //! * [`eval`]: the evaluation, a weighted sum of features (windows, threats, parity, centre).
+//! * [`nnue`]: the small neural-network evaluation and its training.
 //! * [`opening`]: BGA's opening rules (none, pie, swap) and the game flow.
 //! * [`book`]: the opening book (format, lookup with mirror symmetry).
 //! * [`bookgen`]: building the book by deep offline search.
@@ -21,6 +22,7 @@ pub mod bookgen;
 pub mod bookgrow;
 pub mod clock;
 pub mod eval;
+pub mod nnue;
 pub mod opening;
 pub mod search;
 pub mod selfplay;

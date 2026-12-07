@@ -40,6 +40,11 @@ names the proven result, for example `(endgame solver: win)`. It starts at
 `endgame=40` moves the threshold
 ([The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play)).
 
+On 9x9 the search scores positions with a small neural network;
+`--eval classic` (on `play`, `analyze` and `bench` too) uses the weighted
+features instead, and `--eval my.net` a network from `c4 tune net`
+([Neural evaluation](../how-it-works/neural-eval.md)).
+
 `--time`, `--depth` and `--solve` set how long it searches; `--solve` runs
 until the result is exact. `--wdl` proves a 6x7 position won, drawn or lost
 with the [solver](../how-it-works/search.md#solving-positions).
@@ -80,7 +85,14 @@ optional overrides; see [Evaluation](../how-it-works/evaluation.mdx#weights).
 or `classic`, with options such as `lmr=off`; see
 [Search options](../how-it-works/search.md#search-options).
 
+`--a-eval` and `--b-eval` choose the evaluation (`net`, `classic` or a
+network file). With the tuned weights the default is the network on 9x9;
+any other weights, and every other size, use the weighted features.
+
 ```sh
+# The network against the weighted features.
+./target/release/c4 match --size 9x9 --rule swap --time 0.1 --sprt 0,10 \
+    --a tuned --b tuned --b-eval classic
 # A change to the search against the search before issue #22.
 ./target/release/c4 match --size 9x9 --rule swap --time 0.1 --sprt 0,10 \
     --a-search default --b-search classic --b tuned
@@ -118,17 +130,20 @@ size sections from another book file.
 
 ## tune
 
-Generate self-play data and fit the evaluation to it.
+Generate self-play data, fit the evaluation to it, or train a network on it.
 
 ```sh
 ./target/release/c4 tune gen --size 9x9 --games 2000 --threads 4 --out d9x9.bin
 ./target/release/c4 tune fit --size 9x9 --data d9x9.bin --start tuned --lambda 0.5
 ./target/release/c4 tune spsa --size 9x9 --iterations 2000 --nodes 20000 --threads 4
+./target/release/c4 tune net --size 9x9 --data d9x9.bin --out my9x9.net --hidden 64 --epochs 12
 ```
 
 `--lambda 0.5` fits to half the game's result and half the search's own
 score for each position (the data files keep both). [Self-play
 tuning](../how-it-works/tuning.md) explains the method and every run so far.
+`tune net` trains a [neural evaluation](../how-it-works/neural-eval.md) on the
+same data and writes it to a file that `--eval` reads.
 
 ## bench
 

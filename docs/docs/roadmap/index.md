@@ -19,7 +19,7 @@ The engine is built in stages, each measured against the one before.
 | Web   | The play page as an installable app: home screen, full screen, offline                     | Done ([install](../getting-started/install-app.mdx))                              |
 | 3+    | Self-play evaluation tuning: more data, search-backed targets, zugzwang features           | Done, no gain ([#25](https://github.com/allxsmith/connect-four-engine/issues/25)) |
 | 3+    | An endgame solver in play for 9x9 and 10x10                                                | Done ([#26](https://github.com/allxsmith/connect-four-engine/issues/26))          |
-| 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Planned ([#27](https://github.com/allxsmith/connect-four-engine/issues/27))       |
+| 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Done on 9x9 ([#27](https://github.com/allxsmith/connect-four-engine/issues/27))   |
 | 4     | An AlphaZero-style network trained from self-play                                          | Planned                                                                           |
 | 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                          |
 
@@ -45,7 +45,9 @@ measured against `main`:
    [The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play).
 3. [#27](https://github.com/allxsmith/connect-four-engine/issues/27): a small
    neural-net evaluation inside the alpha-beta search, fast enough for one CPU
-   core, trained on the self-play data from #25.
+   core, trained on the self-play data from #25. Done on 9x9, about
+   +31 Elo at 0.1 s a move; the 10x10 network did not beat the weighted
+   features yet. See [Neural evaluation](../how-it-works/neural-eval.md).
 
 ## Neural network
 

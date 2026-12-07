@@ -33,6 +33,8 @@
 //! `(open . f * (c - n) + end . f * n) / c`.
 
 use crate::board::{Board, Color, Geometry};
+use crate::nnue::Net;
+use std::sync::Arc;
 
 /// Number of features.
 pub const NF: usize = 16;
@@ -231,6 +233,8 @@ pub struct Evaluator {
     centre_groups: Vec<(i32, u128)>,
     good: [u128; 2],
     pub weights: EvalWeights,
+    /// When set, the network scores positions instead of the weights.
+    net: Option<Arc<Net>>,
 }
 
 /// Bit-sliced count of four one-bit boards: masks of the cells where exactly
@@ -305,7 +309,17 @@ impl Evaluator {
             centre_groups,
             good,
             weights,
+            net: None,
         }
+    }
+
+    /// Score with a network (`None`: with the weighted features).
+    pub fn set_net(&mut self, net: Option<Arc<Net>>) {
+        self.net = net.filter(|n| n.geo == self.geo);
+    }
+
+    pub fn net(&self) -> Option<&Arc<Net>> {
+        self.net.as_ref()
     }
 
     pub fn geometry(&self) -> Geometry {
@@ -331,7 +345,10 @@ impl Evaluator {
     /// side's threats ([`Board::threats`]), so they are not computed twice.
     #[inline]
     pub fn evaluate_with_threats(&self, b: &Board, threats: [u128; 2]) -> i32 {
-        let s = self.score(b, &self.features_with_threats(b, threats));
+        let s = match &self.net {
+            Some(n) => n.evaluate_red(b, threats),
+            None => self.score(b, &self.features_with_threats(b, threats)),
+        };
         if b.side_to_move() == Color::Red {
             s
         } else {
@@ -342,7 +359,10 @@ impl Evaluator {
     /// Static score from Red's point of view.
     #[inline]
     pub fn evaluate_red(&self, b: &Board) -> i32 {
-        self.score(b, &self.features(b))
+        match &self.net {
+            Some(n) => n.evaluate_red(b, [b.threats(Color::Red), b.threats(Color::Yellow)]),
+            None => self.score(b, &self.features(b)),
+        }
     }
 
     /// Blend the opening and endgame dot products, from Red's point of view.

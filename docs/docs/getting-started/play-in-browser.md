@@ -6,9 +6,9 @@ description: Play the engine on this site, with nothing to install. How the Rust
 The [play page](/play) runs the engine in your browser. It is the
 same Rust code as `c4`, compiled to WebAssembly, so it plays every BGA board
 size (6x7, 8x9, 9x8, 9x9 and 10x10) under every opening rule (none, pie and
-swap), and it uses the same opening book and the same tuned evaluation.
+swap), and it uses the same opening book and the same evaluation.
 Nothing is installed and nothing is sent to a server: the page downloads the
-engine once (about 440 KB, most of it the opening book) and every search runs
+engine once (about 540 KB, most of it the opening book and the 9x9 network) and every search runs
 on your machine.
 
 To keep it on your phone, [install the app](./install-app.mdx): the play page
@@ -81,6 +81,14 @@ measurement, a 10x10 middle game with 2 seconds a move:
 | --------------------- | -------------------- | ----- | --------- |
 | `c4` (native, x86-64) | 1.7 million          | 14    | 6         |
 | Browser (WebAssembly) | 1.4 million          | 14    | 6         |
+
+On 9x9 the engine scores positions with a small neural network
+([Neural evaluation](../how-it-works/neural-eval.md)). The module is built
+with WebAssembly's 128-bit SIMD so that the network adds eight weights at a
+time: on a 9x9 middle game the browser searches about 1.3 million positions
+a second with the network, against 1.5 million with the weighted features
+(without SIMD the network managed 0.56 million). SIMD needs Chrome 91,
+Firefox 89, Safari 16.4 or later.
 
 The bitboards are 128-bit numbers, which WebAssembly handles as pairs of 64-bit
 ones. The page searches on one thread. The engine has a search on several

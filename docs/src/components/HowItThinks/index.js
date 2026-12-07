@@ -12,7 +12,7 @@ const STEPS = [
   {
     n: '2',
     title: 'Evaluate',
-    text: 'Sixteen features, from open windows to threat cells split by zugzwang parity, each with an opening and an endgame weight.',
+    text: 'On 9x9 a small neural network trained on self-play games; on the other sizes sixteen weighted features, from open windows to threat cells split by zugzwang parity.',
     to: '/docs/how-it-works/evaluation',
   },
   {
