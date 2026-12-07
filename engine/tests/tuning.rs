@@ -4,7 +4,7 @@ use c4engine::board::{Board, Color, Geometry};
 use c4engine::eval::{red_good_parity, EvalWeights, Evaluator, FEATURE_NAMES, NF, NW};
 use c4engine::search::{Engine, Limits};
 use c4engine::selfplay::{random_opening, MatchResult, Rng};
-use c4engine::tune::{self, Dataset, FitConfig, GenConfig, Sample};
+use c4engine::tune::{self, Dataset, FitConfig, GenConfig};
 
 /// The stage 1 evaluation, copied verbatim in spirit: windows, threats with
 /// a parity bonus, a stacked bonus and a divisor for undercut threats, centre.
@@ -177,14 +177,10 @@ fn generated_data_is_quiet_reproducible_and_survives_a_round_trip() {
     cfg.threads = 3;
     let a = tune::generate(&cfg, |_, _| {});
     cfg.threads = 1;
-    let mut b = tune::generate(&cfg, |_, _| {});
+    let b = tune::generate(&cfg, |_, _| {});
     assert!(a.len() > 100);
-    // Same games whatever the thread count (order may differ).
-    let key = |s: &Sample| (s.red, s.yellow, s.result);
-    let mut a2 = a.clone();
-    a2.sort_by_key(key);
-    b.sort_by_key(key);
-    assert_eq!(a2, b);
+    // Same games, in the same order, whatever the thread count.
+    assert_eq!(a, b);
     assert!(a.iter().all(|s| s.result <= 2));
     assert!(a.iter().all(|s| tune::is_quiet(&s.board(geo))));
     let path = std::env::temp_dir().join("c4-tune-test.bin");

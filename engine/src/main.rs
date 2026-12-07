@@ -7,7 +7,7 @@ use c4engine::clock::Clock;
 use c4engine::eval::{EvalWeights, FEATURE_NAMES};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits};
-use c4engine::selfplay::{play_match, MatchResult, Rng, Timing};
+use c4engine::selfplay::{play_match_parallel, MatchConfig, Rng, Sprt, SprtVerdict};
 use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
@@ -22,8 +22,9 @@ USAGE:
               [--clock 180+5] [--overhead 0.3]
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
-  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1] [--random 4] [--threads 1]
+  c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1 | --nodes N] [--random 4]
               [--a tuned] [--b handmade]  (weights: tuned|handmade|plain[,name=value...])
+              [--sprt 0,10] [--alpha 0.05] [--beta 0.05] [--threads N] [--seed 7]
               [--clock 60+1] [--show] [--quiet]
   c4 bench    [--size all|6x7|...] [--time 1.0]
   c4 perft    [--size 6x7] --depth 7
@@ -49,6 +50,12 @@ The engine spreads the bank over the moves it expects to play.
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default).
   In a match, --a-book and --b-book set each side's book.
+
+Matches use every core unless --threads says otherwise, and play the same
+games on any number of threads (one seed, one queue of pairs). With --nodes
+or --depth the result is exactly reproducible. --sprt elo0,elo1 stops as soon
+as a sequential test decides whether A is elo0 or elo1 Elo stronger than B
+(--pairs is then a cap, 2000 by default).
 ";
 
 struct Args {
@@ -419,92 +426,79 @@ fn cmd_selfplay(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+fn default_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+}
+
 fn cmd_match(args: &Args) -> Result<(), String> {
     let geo = args.size("9x9")?;
     let rule = args.rule("swap")?;
     let limits = args.limits(0.1)?;
-    let pairs: u32 = args.num("pairs", 10)?;
-    let random: u32 = args.num("random", 4)?;
-    let seed: u64 = args.num("seed", 7)?;
-    let threads: u32 = args.num("threads", 1)?;
+    let sprt = match args.get("sprt") {
+        Some(s) => {
+            let mut t = Sprt::parse(s)?;
+            t.alpha = args.num("alpha", t.alpha)?;
+            t.beta = args.num("beta", t.beta)?;
+            Some(t)
+        }
+        None => None,
+    };
+    // With an SPRT, --pairs is only a cap.
+    let pairs: u32 = args.num("pairs", if sprt.is_some() { 2000 } else { 10 })?;
     let wa = weights_named(args.get("a").unwrap_or("tuned"), geo)?;
     let wb = weights_named(args.get("b").unwrap_or("handmade"), geo)?;
     let show = args.flag("show");
     let quiet = args.flag("quiet");
-    let threads = threads.clamp(1, pairs.max(1));
-    let timing: Timing = match args.get("clock") {
-        Some(c) => Clock::parse(c)?.into(),
-        None => limits.into(),
+    let cfg = MatchConfig {
+        geo,
+        rule,
+        timing: match args.get("clock") {
+            Some(c) => Clock::parse(c)?.into(),
+            None => limits.into(),
+        },
+        pairs,
+        random_plies: args.num("random", 4)?,
+        seed: args.num("seed", 7)?,
+        threads: args.num("threads", default_threads())?,
+        sprt,
     };
     let t = Instant::now();
-    let counter = std::sync::atomic::AtomicU32::new(0);
-    let results: Vec<Result<MatchResult, String>> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..threads)
-            .map(|i| {
-                let counter = &counter;
-                // Split the pairs as evenly as possible; each thread has its own openings.
-                let my_pairs = pairs / threads + u32::from(i < pairs % threads);
-                let my_seed = if threads == 1 {
-                    seed
-                } else {
-                    seed.wrapping_add(7919 * i as u64)
-                };
-                s.spawn(move || -> Result<MatchResult, String> {
-                    let mut a = args.engine_with_book(geo, wa, "a-book")?;
-                    let mut b = args.engine_with_book(geo, wb, "b-book")?;
-                    Ok(play_match(
-                        &mut a,
-                        &mut b,
-                        geo,
-                        rule,
-                        timing,
-                        my_pairs,
-                        random,
-                        my_seed,
-                        |_, rec, a_first| {
-                            let n = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                            if quiet {
-                                return;
-                            }
-                            let who = match rec.outcome {
-                                Outcome::Draw => "draw".to_string(),
-                                Outcome::Win(s) => {
-                                    if (s == Seat::First) == a_first {
-                                        "A wins".into()
-                                    } else {
-                                        "B wins".into()
-                                    }
-                                }
-                            };
-                            eprintln!(
-                                "game {n:>4}: A in {} seat, {who} ({} plies)",
-                                if a_first { "first" } else { "second" },
-                                rec.plies
-                            );
-                            if show {
-                                let log: Vec<String> =
-                                    rec.actions.iter().map(|x| x.to_string()).collect();
-                                eprintln!("          {}", log.join(" "));
-                            }
-                        },
-                    ))
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    let mut res = MatchResult::default();
-    for r in results {
-        let r = r?;
-        res.a_wins += r.a_wins;
-        res.b_wins += r.b_wins;
-        res.draws += r.draws;
-        res.first_seat_wins += r.first_seat_wins;
-        res.second_seat_wins += r.second_seat_wins;
-        res.total_plies += r.total_plies;
-        res.a_flagged += r.a_flagged;
-        res.b_flagged += r.b_flagged;
-    }
+    let outcome = play_match_parallel(
+        &cfg,
+        || -> Result<(Engine, Engine), String> {
+            Ok((
+                args.engine_with_book(geo, wa, "a-book")?,
+                args.engine_with_book(geo, wb, "b-book")?,
+            ))
+        },
+        |n, rec, a_first| {
+            if quiet {
+                return;
+            }
+            let who = match rec.outcome {
+                Outcome::Draw => "draw".to_string(),
+                Outcome::Win(s) => {
+                    if (s == Seat::First) == a_first {
+                        "A wins".into()
+                    } else {
+                        "B wins".into()
+                    }
+                }
+            };
+            eprintln!(
+                "game {n:>4}: A in {} seat, {who} ({} plies)",
+                if a_first { "first" } else { "second" },
+                rec.plies
+            );
+            if show {
+                let log: Vec<String> = rec.actions.iter().map(|x| x.to_string()).collect();
+                eprintln!("          {}", log.join(" "));
+            }
+        },
+    )?;
+    let res = outcome.result;
     let (elo, margin) = res.elo();
     println!(
         "{geo} {rule}: A {} - B {} - draws {}  (A scores {:.1}% of {} games, Elo {:+.0} +/- {:.0}), first seat won {}, second seat won {}, {:.0}s",
@@ -521,6 +515,26 @@ fn cmd_match(args: &Args) -> Result<(), String> {
     );
     if res.a_flagged + res.b_flagged > 0 {
         println!("lost on time: A {}, B {}", res.a_flagged, res.b_flagged);
+    }
+    if let (Some(t), Some(v)) = (sprt, outcome.verdict) {
+        let (lo, hi) = t.bounds();
+        let what = match v {
+            SprtVerdict::H1 => format!(
+                "H1 accepted: A is stronger (by about {} Elo or more)",
+                t.elo1
+            ),
+            SprtVerdict::H0 => format!("H0 accepted: A is not {} Elo stronger", t.elo1),
+            SprtVerdict::Continue => format!("no decision after the {pairs}-pair cap"),
+        };
+        println!(
+            "SPRT [{}, {}]: {what}, LLR {:.2} (bounds {:.2}, {:.2}), pairs {:?}",
+            t.elo0,
+            t.elo1,
+            t.llr(&res),
+            lo,
+            hi,
+            res.pairs
+        );
     }
     Ok(())
 }

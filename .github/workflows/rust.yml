@@ -8,6 +8,7 @@ on:
       - 'web/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.cargo/**'
       - '.github/workflows/rust.yml'
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - 'web/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.cargo/**'
       - '.github/workflows/rust.yml'
 
 permissions:
@@ -42,3 +44,16 @@ jobs:
       # The engine as a WebAssembly module, for the docs site's play page.
       - run: cargo build --release --target wasm32-unknown-unknown -p connect-four-web
       - run: cargo clippy --release --target wasm32-unknown-unknown -p connect-four-web -- -D warnings
+      # Speed check: nodes a second and a small fixed book build, in the job
+      # summary. The node counts are exact (a change there means the search
+      # changed); the times vary with the runner, so this step never fails.
+      - name: Benchmark
+        run: |
+          {
+            echo '### Benchmark'
+            echo '```'
+            ./target/release/c4 bench --size 9x9 --depth 13
+            ./target/release/c4 bench --size 10x10 --depth 12
+            ./target/release/c4 book build --size 9x9 --full 2 --depth 12 --threads 4 --out /tmp/bench.c4b 2>&1 | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

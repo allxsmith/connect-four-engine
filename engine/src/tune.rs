@@ -16,7 +16,7 @@ use crate::eval::{EvalWeights, Evaluator, NF, NW};
 use crate::search::{Engine, Limits};
 use crate::selfplay::{random_opening, Rng};
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// One training position (both colours' discs) and the game's result.
@@ -144,12 +144,16 @@ pub fn play_training_game(engine: &mut Engine, cfg: &GenConfig, rng: &mut Rng) -
 /// Generate training positions on `cfg.threads` threads. `progress` is called
 /// after every game with the number of games done and positions so far.
 pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sample> {
-    let out = Mutex::new(Vec::new());
+    // Each game's positions go in its own slot, so the file lists them in
+    // game order whatever thread played which game.
+    let out: Mutex<Vec<Vec<Sample>>> = Mutex::new(vec![Vec::new(); cfg.games as usize]);
+    let total = AtomicUsize::new(0);
     let done = AtomicU32::new(0);
     let next = AtomicU32::new(0);
     std::thread::scope(|s| {
         for t in 0..cfg.threads.max(1) {
             let out = &out;
+            let total = &total;
             let done = &done;
             let next = &next;
             let progress = &progress;
@@ -163,11 +167,9 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
                     // One generator per game, so the data does not depend on threads.
                     let mut rng = Rng::new(cfg.seed.wrapping_mul(1_000_003).wrapping_add(g as u64));
                     let samples = play_training_game(&mut engine, cfg, &mut rng);
-                    let total = {
-                        let mut o = out.lock().unwrap();
-                        o.extend(samples);
-                        o.len()
-                    };
+                    let n = samples.len();
+                    out.lock().unwrap()[g as usize] = samples;
+                    let total = total.fetch_add(n, Ordering::Relaxed) + n;
                     let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                     progress(d, total);
                 }
@@ -175,7 +177,7 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
             });
         }
     });
-    out.into_inner().unwrap()
+    out.into_inner().unwrap().concat()
 }
 
 const DATA_MAGIC: &[u8; 8] = b"C4TUNE02";

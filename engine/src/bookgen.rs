@@ -169,29 +169,42 @@ fn done_depth(cfg: &GenConfig) -> u32 {
     }
 }
 
-/// Evaluate every node of a level that the book lacks, in parallel.
-fn evaluate_level(
+/// Evaluate every node of some levels that the book lacks, in parallel, as
+/// one queue: the threads take positions in order (shallowest ply first, the
+/// slowest searches) and none waits for a level to finish while another
+/// still has work.
+fn evaluate_levels<'a>(
     book: &mut Book,
-    nodes: &BTreeMap<u64, Node>,
+    levels: impl IntoIterator<Item = &'a BTreeMap<u64, Node>>,
     cfg: &GenConfig,
     stats: &mut GenStats,
     checkpoint: &mut dyn FnMut(&Book),
     log: &mut dyn FnMut(String),
 ) {
-    let todo: Vec<Board> = nodes
-        .values()
-        .filter(|n| !book.has(&n.board, done_depth(cfg)))
-        .map(|n| n.board)
-        .collect();
-    stats.reused += nodes.len() - todo.len();
+    let mut total = 0;
+    let mut todo: Vec<Board> = vec![];
+    for nodes in levels {
+        total += nodes.len();
+        todo.extend(
+            nodes
+                .values()
+                .filter(|n| !book.has(&n.board, done_depth(cfg)))
+                .map(|n| n.board),
+        );
+    }
+    stats.reused += total - todo.len();
     if todo.is_empty() {
         return;
     }
-    let ply = todo[0].plies();
+    let (lo, hi) = (todo[0].plies(), todo[todo.len() - 1].plies());
+    let plies = if lo == hi {
+        format!("ply {lo}")
+    } else {
+        format!("plies {lo}-{hi}")
+    };
     log(format!(
-        "{} ply {ply}: {} positions, {} to evaluate",
+        "{} {plies}: {total} positions, {} to evaluate",
         cfg.geo,
-        nodes.len(),
         todo.len()
     ));
     let start = Instant::now();
@@ -242,7 +255,7 @@ fn evaluate_level(
     });
 }
 
-/// Grow the book for one board size. `checkpoint` is called after each level
+/// Grow the book for one board size. `checkpoint` is called as levels finish
 /// (to save progress), `log` with progress lines.
 pub fn build(
     book: &mut Book,
@@ -273,9 +286,8 @@ pub fn build(
             }
         }
     }
-    for nodes in levels.values() {
-        evaluate_level(book, nodes, cfg, &mut stats, checkpoint, log);
-    }
+    // These levels do not depend on each other: one queue for all of them.
+    evaluate_levels(book, levels.values(), cfg, &mut stats, checkpoint, log);
     let proved = back_up(book, &levels);
     if proved > 0 {
         log(format!(
@@ -314,7 +326,7 @@ pub fn build(
             ply += 1;
             continue;
         };
-        evaluate_level(book, &nodes, cfg, &mut stats, checkpoint, log);
+        evaluate_levels(book, [&nodes], cfg, &mut stats, checkpoint, log);
         for n in nodes.values() {
             if ply >= n.horizon {
                 continue;

@@ -58,6 +58,22 @@ terms: with the `handmade` preset the code gives exactly the stage 1 scores,
 which a test checks on thousands of random positions. The next four came
 with the first round of tuning, the last two with the second.
 
+## Counting windows fast
+
+A 9x9 board has 180 windows of four and a 10x10 board 238. Checking them one
+by one at every leaf used to be most of the engine's time. Instead, each of
+the four directions is counted for every window at once with whole-board
+shifts: shifting the discs by one, two and three steps along the direction
+lines up each window's four cells on its first cell, and a bit-sliced adder
+over those four boards gives the cells where a window holds exactly one, two,
+or three or more discs. Windows holding an opponent disc are masked out the
+same way. A popcount of each mask is the count. The search also hands the
+evaluation the threat cells it has already found.
+
+The counts are exactly those of the one-by-one loop, which a test checks on
+random positions of every board size from 4x4 to 10x10, so the engine plays
+and builds books exactly as before, about twice as fast.
+
 ## Opening and endgame weights
 
 Each feature has two weights. With `n` discs on a board of `c` cells the

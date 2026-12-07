@@ -1,0 +1,6 @@
+# Every x86-64 CPU since about 2009 (x86-64-v2) has the POPCNT instruction.
+# Without it, Rust's default x86-64 target counts bits in software, and the
+# engine spends much of its time counting discs. Other targets (Apple silicon,
+# WebAssembly) are not affected.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=x86-64-v2"]
