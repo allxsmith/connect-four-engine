@@ -8,7 +8,9 @@
 #
 #   cargo build --release && sh engine/book/build.sh   (from the repo root)
 #
-# On 4 cores the whole run from empty takes about six hours, most of it the 9x9 and 10x10 growth (2.5 and 2 hours).
+# On 4 cores the whole run from empty took about six hours, most of it the
+# 9x9 and 10x10 growth (2.5 and 2 hours), before the evaluation was made twice
+# as fast (#17); expect about half that now.
 set -e
 C4=${C4:-./target/release/c4}
 OUT=${OUT:-engine/book/opening.c4b}

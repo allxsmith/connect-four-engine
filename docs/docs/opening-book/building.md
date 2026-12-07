@@ -11,7 +11,10 @@ cargo build --release
 sh engine/book/build.sh
 ```
 
-On 4 cores the whole run from scratch takes about six hours. `THREADS`,
+On 4 cores the whole run from scratch took about six hours, before the
+evaluation was made twice as fast
+([#17](https://github.com/allxsmith/connect-four-engine/issues/17)); the
+searches are the same, so expect about half that now. `THREADS`,
 `OUT` and `C4` in the environment change the thread count, the output file and
 the binary it uses.
 
@@ -68,7 +71,7 @@ the same budget gives the same book on any number of threads. Keep `--depth`,
 `--nodes` and `--hash` the same when growing an existing state, so old and new
 positions are searched alike.
 
-The 9x9 run took 2.5 hours on 4 cores (9,848 positions, 1,366 of them
+With the evaluation before #17, the 9x9 run took 2.5 hours on 4 cores (9,848 positions, 1,366 of them
 expanded, lines up to ply 8); 10x10 took 2 hours (7,674 positions).
 
 ## The other sizes: both-sides trees

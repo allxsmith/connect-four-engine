@@ -39,7 +39,7 @@ use crate::search::{Engine, Limits, MATE};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Instant;
+use crate::time::Instant;
 
 /// Scores beyond this are wins or losses found by the search.
 const MATE_BOUND: i32 = MATE - 1000;
