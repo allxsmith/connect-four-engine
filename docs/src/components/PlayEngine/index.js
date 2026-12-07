@@ -24,6 +24,8 @@ const TIMES = [
   { value: 10000, label: '10 s' },
 ];
 
+const RULE_NAME = { pie: 'Pie opening', swap: 'Swap opening' };
+
 const otherColour = (c) => (c === 'red' ? 'yellow' : 'red');
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -181,6 +183,14 @@ export default function PlayEngine() {
   const inOpening =
     pos && pos.swapped === null && rule !== 'none' && pos.plies < openingDrops;
 
+  // The colour decision under pie or swap, once it is made.
+  const decisionAt = moves.findIndex((m) => m.a === 'swap' || m.a === 'keep');
+  const decided = decisionAt >= 0 ? moves[decisionAt] : null;
+  const justDecided =
+    decided &&
+    decided.by === 'engine' &&
+    !moves.slice(decisionAt + 1).some((m) => m.by === 'you');
+
   let status;
   if (error) {
     status = `The engine hit a problem: ${error}. Start a new game to try again.`;
@@ -192,18 +202,31 @@ export default function PlayEngine() {
       status = `You win with ${cap(pos.outcome.color)}. Well played!`;
     else status = `The engine wins with ${cap(pos.outcome.color)}.`;
   } else if (thinking) {
-    status = pos.decision
-      ? 'The engine is deciding whether to switch colours…'
-      : `The engine is thinking (up to ${ms / 1000} s)…`;
+    if (pos.decision)
+      status = `${RULE_NAME[rule]}: the engine is deciding whether to switch colours…`;
+    else if (inOpening)
+      status =
+        rule === 'swap'
+          ? `Swap opening: the engine is placing disc ${pos.plies + 1} of 3…`
+          : 'Pie opening: the engine is placing the first disc…';
+    else status = `The engine is thinking (up to ${ms / 1000} s)…`;
   } else if (!yourTurn) {
     status = 'One moment…';
   } else if (pos.decision) {
-    status =
-      'Your call: switch to take Red, or keep Yellow. Yellow moves next either way.';
+    status = `Your call: the engine placed ${
+      rule === 'swap' ? 'the three opening discs' : 'the first disc'
+    }. Switch to take Red, or keep Yellow. Yellow moves next either way.`;
   } else if (inOpening) {
-    status = `Opening: place disc ${pos.plies + 1} of ${openingDrops} (${cap(
-      pos.colorToMove
-    )}). Then the engine chooses a colour, so keep it even.`;
+    status =
+      rule === 'swap'
+        ? `Swap opening: you place disc ${pos.plies + 1} of 3 (${cap(
+            pos.colorToMove
+          )}), then the engine picks a side.`
+        : 'Pie opening: you place the first disc (Red), then the engine picks a side.';
+  } else if (justDecided) {
+    status = `The engine ${
+      decided.a === 'swap' ? 'switched to Red' : 'kept Yellow'
+    }, so you play ${cap(yourColour)}. Your move.`;
   } else {
     status = `Your move: you play ${cap(yourColour)}.`;
   }
@@ -286,6 +309,16 @@ export default function PlayEngine() {
             {thinking && <span className={styles.spinner} aria-hidden />}
             {status}
           </p>
+          {rule !== 'none' && pos && !error && (
+            <OpeningGuide
+              rule={rule}
+              youAre={youAre}
+              plies={pos.plies}
+              deciding={!!pos.decision}
+              decided={decided}
+              yourColour={yourColour}
+            />
+          )}
           <svg
             className={clsx(boardStyles.svg, styles.svg)}
             viewBox={`0 0 ${width} ${height}`}
@@ -452,9 +485,11 @@ export default function PlayEngine() {
             <EngineReport note={engineNote} />
           ) : (
             <p className={styles.muted}>
-              {youAre === 'first'
-                ? 'Your move first. The engine answers here with what it found.'
-                : 'The engine opens.'}
+              {youAre === 'second'
+                ? 'The engine opens.'
+                : rule === 'none'
+                  ? 'Your move first. The engine answers here with what it found.'
+                  : 'You place the opening discs first. The engine answers here once it has picked a side.'}
             </p>
           )}
           <h3>Moves</h3>
@@ -515,5 +550,72 @@ function EngineReport({ note }) {
         )}
       {note.note && <p className={styles.small}>{cap(note.note)}.</p>}
     </div>
+  );
+}
+
+/**
+ * What the pie or swap opening asks of each side, with the step the game is
+ * on. Under both rules the first player places the opening discs and the
+ * second player then picks a colour, so the page says who does what.
+ */
+function OpeningGuide({ rule, youAre, plies, deciding, decided, yourColour }) {
+  const youPlace = youAre === 'first';
+  const placer = youPlace ? 'You' : 'The engine';
+  const decider = youPlace ? 'the engine' : 'you';
+  const discs = rule === 'swap' ? ['Red', 'Yellow', 'Red'] : ['Red'];
+
+  let text;
+  if (decided) {
+    const who = decided.by === 'you' ? 'You' : 'The engine';
+    text = `${who} ${
+      decided.a === 'swap' ? 'switched to take Red' : 'kept Yellow'
+    }, so you play ${cap(yourColour)} from here.`;
+  } else if (rule === 'swap') {
+    text = `${placer} ${youPlace ? 'place' : 'places'} the first three discs: Red, Yellow, Red. Then ${decider} ${
+      youPlace ? 'picks' : 'pick'
+    } a side: switch to take Red, or keep Yellow. Yellow moves next either way.${
+      youPlace
+        ? ' Keep it even: the engine takes whichever side looks better.'
+        : ''
+    }`;
+  } else {
+    text = `${placer} ${youPlace ? 'place' : 'places'} the first disc. Then ${decider} ${
+      youPlace ? 'decides' : 'decide'
+    } whether to switch and take it as Red. Yellow moves next either way.${
+      youPlace
+        ? ' A strong first disc is one the engine will take, so pick with care.'
+        : ''
+    }`;
+  }
+
+  const steps = [
+    ...discs.map((c) => `${youPlace ? 'You' : 'Engine'}: ${c}`),
+    `${youPlace ? 'Engine' : 'You'}: switch or keep`,
+  ];
+  const now = decided ? steps.length : deciding ? discs.length : plies;
+
+  return (
+    <section
+      className={styles.guide}
+      aria-label={`${RULE_NAME[rule]} explained`}
+    >
+      <p>
+        <strong>{RULE_NAME[rule]}.</strong> {text}
+      </p>
+      <ol className={styles.steps}>
+        {steps.map((step, i) => (
+          <li
+            key={step + i}
+            className={clsx(
+              i < now && styles.stepDone,
+              i === now && styles.stepNow
+            )}
+            aria-current={i === now ? 'step' : undefined}
+          >
+            {step}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

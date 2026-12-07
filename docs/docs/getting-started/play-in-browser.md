@@ -19,8 +19,12 @@ on your machine.
   [pie](../variants/opening-rules.mdx#pie) the second player may switch
   colours after the first disc; under
   [swap](../variants/opening-rules.mdx#swap) the first player drops three discs
-  (red, yellow, red) and then the second player decides. When the decision is
-  yours, the page shows **Switch to Red** and **Keep Yellow**.
+  (red, yellow, red) and then the second player decides. So when you are the
+  first player under swap, you place all three opening discs, the yellow one
+  included, and the engine stays quiet until it picks a side. A box above the
+  board spells out the rule, marks the step the game is on, and afterwards says
+  which side the engine (or you) took. When the decision is yours, the page
+  shows **Switch to Red** and **Keep Yellow**.
 - **Engine time** is how long the engine may search each move. The engine
   answers at once when its opening book covers the position.
 - Click a column, or press its number key (`0` is column 10), to drop a disc.
