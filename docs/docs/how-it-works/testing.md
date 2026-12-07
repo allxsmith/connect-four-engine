@@ -32,7 +32,11 @@ of them search or play full games. They cover:
 - the opening book: file format, mirror lookup, replacement rules, the engine
   playing book moves and decisions, reproducible builds, tree coverage, and
   the built-in book covering every 9x9 and 10x10 position up to the swap
-  decision.
+  decision;
+- growing the book best-first: every position up to the swap decision
+  expanded, backed-up values equal to the best reply's, the book playing that
+  reply, decided positions left alone, and a stopped build resuming to the
+  same book.
 
 The browser build (`web/`, see [Play in the browser](../getting-started/play-in-browser.md))
 has its own tests, which run in the same `cargo test`: positions and results

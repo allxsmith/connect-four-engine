@@ -26,6 +26,10 @@ USAGE:
   c4 perft    [--size 6x7] --depth 7
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
                 [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out engine/book/opening.c4b]
+  c4 book grow  --size 9x9 --state PATH [--into engine/book/opening.c4b] [--depth 13] [--nodes N]
+                [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
+                [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
+                [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
