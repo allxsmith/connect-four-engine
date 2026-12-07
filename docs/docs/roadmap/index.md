@@ -12,6 +12,7 @@ The engine is built in stages, each measured against the one before.
 | 2     | Opening book: proven results on 6x7, deep searches on the swap openings of the big boards  | Done                                                                     |
 | 3     | Self-play tuning per board size, SPSA, a rebuilt book, a time manager for BGA clocks       | Done                                                                     |
 | 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Next ([#12](https://github.com/allxsmith/connect-four-engine/issues/12)) |
+| Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                     |
 | 4     | A neural network                                                                           | Planned                                                                  |
 | 5     | BGA browser control                                                                        | Planned                                                                  |
 
@@ -29,10 +30,12 @@ needs Python bindings (PyO3) and a parallel search.
 
 ## The engine in the browser
 
-The engine is plain Rust with no dependencies, so it can compile to
-WebAssembly and run on this site: a playable board, with the engine's move
-and evaluation beside it, built on the site's `Board` and `Game`
-components. Tracked in [#3](https://github.com/allxsmith/connect-four-engine/issues/3).
+Done: the engine compiles to WebAssembly and runs on this site's
+[play page](/play), on every BGA size and opening rule, with its opening book.
+See [Play in the browser](../getting-started/play-in-browser.md) for how it
+works. Tracked in [#3](https://github.com/allxsmith/connect-four-engine/issues/3).
+Still open: an analysis board (set up any position and see the engine's
+evaluation), and a search on several threads if a parallel search arrives.
 
 ## BGA browser control
 

@@ -32,11 +32,13 @@ The repository is a monorepo: the engine and this site live side by side.
 ```text
 connect-four-engine/
 ├── engine/              the Rust crate: src/, tests/, book/ (the opening book)
+├── web/                 the engine as a WebAssembly module, for the play page
 ├── docs/                this site (Docusaurus)
 │   ├── docs/            the pages, in Markdown and MDX
-│   ├── src/             the theme, homepage and board components
-│   └── scripts/         gen-cli-docs.mjs writes the CLI reference
-├── Cargo.toml           the Cargo workspace (members: engine)
+│   ├── src/             the theme, homepage, board components and play page
+│   └── scripts/         gen-cli-docs.mjs writes the CLI reference,
+│                        build-wasm.mjs builds the engine for the browser
+├── Cargo.toml           the Cargo workspace (members: engine, web)
 ├── package.json         pnpm scripts for the site
 └── pnpm-workspace.yaml  the pnpm workspace (packages: docs)
 ```
@@ -47,9 +49,12 @@ the root `target/` folder.
 ## Run the docs site
 
 The site needs Node.js 22 (the version is in `.nvmrc`) and pnpm, which
-Corepack provides.
+Corepack provides. Its [play page](./play-in-browser.md) runs the engine
+compiled to WebAssembly, so the site also needs Rust's WebAssembly target;
+`pnpm docs` and `pnpm build` build the engine for the browser first.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 corepack enable
 pnpm install
 pnpm docs        # a live preview at http://localhost:3000

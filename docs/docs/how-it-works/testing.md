@@ -30,5 +30,13 @@ of them search or play full games. They cover:
   the built-in book covering every 9x9 and 10x10 position up to the swap
   decision.
 
+The browser build (`web/`, see [Play in the browser](../getting-started/play-in-browser.md))
+has its own tests, which run in the same `cargo test`: positions and results
+in JSON, the swap and pie decisions, bad input answered with an error rather
+than a crash, legal engine moves on every size, and the memory interface the
+page uses.
+
 CI runs the tests and `cargo clippy` with warnings as errors on every pull
-request that touches the engine.
+request that touches the engine, and builds the WebAssembly module. On pull
+requests that change the site, it also opens the built play page in Chromium
+and plays a few moves against the engine (`docs/scripts/check-play.mjs`).

@@ -1,0 +1,14 @@
+.main {
+  padding-top: 2rem;
+  padding-bottom: 2rem;
+}
+
+.title {
+  font-size: 2.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.lead {
+  max-width: 46rem;
+  font-size: 1.1rem;
+}

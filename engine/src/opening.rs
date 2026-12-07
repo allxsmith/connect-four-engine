@@ -11,9 +11,10 @@
 use crate::board::{Board, Color, Geometry};
 use crate::book::BookScore;
 use crate::search::{Engine, Limits, SearchInfo};
+use crate::time::Instant;
 use std::collections::HashSet;
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OpeningRule {

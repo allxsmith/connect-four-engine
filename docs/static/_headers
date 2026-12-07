@@ -8,7 +8,8 @@
 # a new URL. Everything without a hash, above all the HTML and the llms.txt
 # files, must revalidate, or readers see a stale site after a deploy.
 
-# Hashed build output.
+# Hashed build output (scripts, styles, fonts, and the engine's WebAssembly
+# module for the play page in assets/wasm/).
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 

@@ -1,6 +1,7 @@
 //! A Connect Four engine for every Board Game Arena variant.
 //!
 //! * [`clock`]: time management for games played on a clock.
+//! * [`time`]: a clock that also works in the browser (WebAssembly).
 //! * [`board`]: bitboards for any size from 4x4 to 10x10 (rows x columns).
 //! * [`search`]: negamax alpha-beta with iterative deepening, PVS and a
 //!   Zobrist transposition table.
@@ -23,6 +24,7 @@ pub mod search;
 pub mod selfplay;
 pub mod solver;
 pub mod spsa;
+pub mod time;
 pub mod tt;
 pub mod tune;
 pub mod tuned;

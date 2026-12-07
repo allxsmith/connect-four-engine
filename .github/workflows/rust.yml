@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'engine/**'
+      - 'web/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/rust.yml'
   pull_request:
     paths:
       - 'engine/**'
+      - 'web/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/rust.yml'
@@ -33,6 +35,10 @@ jobs:
         with:
           toolchain: stable
           components: clippy
+          targets: wasm32-unknown-unknown
       - run: cargo build --release
       - run: cargo test --release
       - run: cargo clippy --release --all-targets -- -D warnings
+      # The engine as a WebAssembly module, for the docs site's play page.
+      - run: cargo build --release --target wasm32-unknown-unknown -p connect-four-web
+      - run: cargo clippy --release --target wasm32-unknown-unknown -p connect-four-web -- -D warnings

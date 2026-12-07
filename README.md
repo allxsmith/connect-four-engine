@@ -6,6 +6,10 @@ swap opening rules. It is written in Rust with no dependencies: bitboards up
 to 10x10, alpha-beta search, an evaluation tuned by self-play, an opening book
 and a time manager for BGA clocks.
 
+**Play it in your browser** at
+[connect4.allxsmith.com/play](https://connect4.allxsmith.com/play): the same
+engine compiled to WebAssembly, every BGA size and opening rule.
+
 **The documentation lives in the docs site** at
 [connect4.allxsmith.com](https://connect4.allxsmith.com) (source in `docs/`). Run it locally with
 `pnpm install && pnpm docs`, or read the Markdown under `docs/docs/`.
@@ -32,8 +36,9 @@ opening book, tuning and the roadmap) is in the docs:
 | Path                                  | What it holds                                                         |
 | ------------------------------------- | --------------------------------------------------------------------- |
 | `engine/`                             | The Rust engine: library `c4engine`, binary `c4`, tests, opening book |
+| `web/`                                | The engine as a WebAssembly module, for the site's play page          |
 | `docs/`                               | The Docusaurus site                                                   |
-| `Cargo.toml`                          | Cargo workspace (members: `engine`), shared release profile           |
+| `Cargo.toml`                          | Cargo workspace (members: `engine`, `web`), shared release profile    |
 | `package.json`, `pnpm-workspace.yaml` | pnpm workspace for the docs site                                      |
 
 ## Common commands
@@ -43,6 +48,7 @@ cargo build --release              # build the engine (binary: target/release/c4
 cargo test --release               # run the engine's tests
 cargo clippy --all-targets -- -D warnings
 
+rustup target add wasm32-unknown-unknown   # once: the site builds the engine for the browser
 pnpm install                       # once, for the docs site (Node 22, pnpm 10)
 pnpm docs                          # docs site with live reload
 pnpm build                         # production build of the docs site

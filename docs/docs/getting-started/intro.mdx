@@ -17,6 +17,8 @@ line with `c4`.
 
 ## What it can do today
 
+- **Play you in your browser** on the [play page](/play), with nothing to
+  install ([how it works](./play-in-browser.md)).
 - **Play you** on any BGA board, with BGA-style clocks (`c4 play`).
 - **Analyse a position**, or prove a 6x7 position won, drawn or lost (`c4 analyze`).
 - **Play itself** and run matches between two evaluations (`c4 selfplay`, `c4 match`).
@@ -34,13 +36,16 @@ The engine is being built in stages. Each one is documented on this site.
 3. **Stage 3:** the evaluation [tuned by self-play](../how-it-works/tuning.md),
    one set of weights per board size, a rebuilt book and a
    [time manager](../how-it-works/time-manager.md) for BGA clocks.
+4. **In the browser:** the engine compiled to WebAssembly, playable on this
+   site's [play page](./play-in-browser.md).
 
 What comes next is on the [roadmap](../roadmap/index.md).
 
 ## Where to go next
 
 - [Install and build](./install.md) the engine.
-- [Play a first game](./first-game.mdx) against it.
+- [Play a first game](./first-game.mdx) against it, or
+  [play it in your browser](/play).
 - Read how BGA's [board sizes](../variants/board-sizes.mdx) and
   [opening rules](../variants/opening-rules.mdx) work.
 - See [how it thinks](../how-it-works/overview.md).

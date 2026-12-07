@@ -53,19 +53,16 @@ export function WasmTeaser() {
     <section className={styles.teaser}>
       <div className={`container ${styles.teaserInner}`}>
         <div>
-          <p className={styles.soon}>Coming later</p>
-          <h2 className={styles.teaserHeading}>Play it in your browser</h2>
+          <p className={styles.soon}>Runs in your browser</p>
+          <h2 className={styles.teaserHeading}>Play the engine</h2>
           <p>
-            The engine is plain Rust with no dependencies, so it can compile to
-            WebAssembly and run on this site: a board you can play against, with
-            the engine’s evaluation beside it. It is tracked in{' '}
-            <Link href="https://github.com/allxsmith/connect-four-engine/issues/3">
-              issue #3
-            </Link>
-            .
+            The engine compiles to WebAssembly and runs on this site, opening
+            book included: pick any BGA board size and opening rule, play
+            against it, and see its evaluation and the line it expects. Nothing
+            to install, and nothing leaves your browser.
           </p>
-          <Link className="button button--primary" to="/docs/roadmap">
-            See the roadmap
+          <Link className="button button--primary" to="/play">
+            Play now
           </Link>
         </div>
         <Board

@@ -19,7 +19,13 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
-      - 'engine/src/main.rs'
+      # The play page runs the engine compiled to WebAssembly.
+      - 'engine/src/**'
+      - 'engine/book/**'
+      - 'engine/Cargo.toml'
+      - 'web/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -31,7 +37,13 @@ on:
   pull_request:
     paths:
       - 'docs/**'
-      - 'engine/src/main.rs'
+      # The play page runs the engine compiled to WebAssembly.
+      - 'engine/src/**'
+      - 'engine/book/**'
+      - 'engine/Cargo.toml'
+      - 'web/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -69,6 +81,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The play page's engine: `pnpm build` compiles web/ to WebAssembly.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
 
       # Where this build will be served, so canonical links, the sitemap,
       # robots.txt and llms.txt point at the right address. A pull request
@@ -115,6 +132,10 @@ jobs:
           pnpm --filter docs serve --port 3000 --no-open > /tmp/serve.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
           pnpm --filter docs screenshots http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
+      # Plays a few moves against the engine on the built play page.
+      - name: Play page works
+        if: github.event_name == 'pull_request'
+        run: pnpm --filter docs check:play http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
