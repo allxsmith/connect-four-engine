@@ -13,6 +13,7 @@ The engine is built in stages, each measured against the one before.
 | 3     | Self-play tuning per board size, SPSA, a rebuilt book, a time manager for BGA clocks       | Done                                                                     |
 | 3+    | Faster feedback loops: evaluation twice as fast, sequential-test matches on every core     | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17)) |
 | 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Done ([#12](https://github.com/allxsmith/connect-four-engine/issues/12)) |
+| 3+    | A stronger search on one core: late move reductions, search options to compare changes     | Done ([#22](https://github.com/allxsmith/connect-four-engine/issues/22)) |
 | Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                     |
 | 4     | A neural network                                                                           | Planned                                                                  |
 | 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                 |

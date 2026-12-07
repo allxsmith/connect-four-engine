@@ -65,6 +65,16 @@ the first-move advantage.
 
 `--a` and `--b` take a weight set (`tuned`, `handmade`, `plain`) with
 optional overrides; see [Evaluation](../how-it-works/evaluation.mdx#weights).
+`--a-search` and `--b-search` (or `--search` for both) take a search: `default`
+or `classic`, with options such as `lmr=off`; see
+[Search options](../how-it-works/search.md#search-options).
+
+```sh
+# A change to the search against the search before issue #22.
+./target/release/c4 match --size 9x9 --rule swap --time 0.1 --sprt 0,10 \
+    --a-search default --b-search classic --b tuned
+```
+
 `--clock` plays the match on clocks instead of a fixed time.
 
 A match uses every core unless `--threads` says otherwise. The openings all

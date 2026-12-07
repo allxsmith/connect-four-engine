@@ -48,8 +48,11 @@ Clocks (--clock): seconds in the bank, plus seconds added per move, as on BGA.
 The engine spreads the bank over the moves it expects to play.
 
 Common options: --hash MB (default 64), --depth N, --verbose,
-  --book builtin|none|PATH (opening book; the built-in one by default).
-  In a match, --a-book and --b-book set each side's book.
+  --book builtin|none|PATH (opening book; the built-in one by default),
+  --search default|classic[,name=value...] (search features: lmr, lmr-depth,
+  lmr-moves, aspiration, killers, two-way-hash; classic is the search before
+  late move reductions, killers and two-way hash buckets).
+  In a match, --a-book, --b-book, --a-search and --b-search set each side's.
 
 Matches use every core unless --threads says otherwise, and play the same
 games on any number of threads (one seed, one queue of pairs). With --nodes

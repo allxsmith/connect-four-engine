@@ -15,6 +15,9 @@ of them search or play full games. They cover:
   every BGA size (legal moves, wins, threat cells);
 - the search against brute-force minimax on 120 random 6x7 endgames, checking
   the exact value, the distance to the win, and that the chosen move keeps it;
+- the `classic` search options reproducing the search from before options
+  existed node for node (same moves, scores and node counts on every size),
+  and option specs reading back;
 - full solves of the 4x4, 4x5 and 5x4 boards (all draws);
 - tactics, the pie and swap flows, the swap decision, opening choice, and full
   games under every rule and size;
@@ -73,6 +76,15 @@ caps the run (2000 pairs by default with `--sprt`).
 ./target/release/c4 match --size 9x9 --rule swap --nodes 20000 --sprt 0,10 \
     --a "tuned,<change>" --b tuned
 ```
+
+**A search change against `classic`.** Search features are options
+(`--a-search`, `--b-search`; see [Search options](./search.md#search-options)),
+so a change to the search is measured in one binary against the search
+without it, for example `--a-search default --b-search classic`. A change
+that makes the search cheaper per ply, such as a reduction, is fairly
+compared at fixed nodes too (it reaches deeper on the same budget), but its
+final numbers come from a fixed time a move, where a slower search would pay
+for its cost.
 
 The test is the normal approximation of the generalised SPRT on game pairs,
 as used by the Fishtest framework for chess engines: it counts each pair by

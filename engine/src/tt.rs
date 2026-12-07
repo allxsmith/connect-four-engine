@@ -32,6 +32,9 @@ pub struct TranspositionTable {
     entries: Vec<Entry>,
     mask: usize,
     age: u8,
+    /// Two entries per bucket: one kept for the deepest result, one always
+    /// replaced. Off, every key has a single slot (the original table).
+    two_way: bool,
 }
 
 impl TranspositionTable {
@@ -47,6 +50,15 @@ impl TranspositionTable {
             entries: vec![EMPTY; n],
             mask: n - 1,
             age: 0,
+            two_way: false,
+        }
+    }
+
+    /// Use buckets of two entries (see [`TranspositionTable`]). Clears the table.
+    pub fn set_two_way(&mut self, on: bool) {
+        if self.two_way != on {
+            self.two_way = on;
+            self.clear();
         }
     }
 
@@ -70,8 +82,22 @@ impl TranspositionTable {
 
     #[inline]
     pub fn probe(&self, key: u64) -> Option<Entry> {
+        if key == 0 {
+            return None;
+        }
+        if self.two_way {
+            let i = (key as usize) & self.mask & !1;
+            let (a, b) = (self.entries[i], self.entries[i + 1]);
+            return if a.key == key {
+                Some(a)
+            } else if b.key == key {
+                Some(b)
+            } else {
+                None
+            };
+        }
         let e = self.entries[(key as usize) & self.mask];
-        if e.key == key && key != 0 {
+        if e.key == key {
             Some(e)
         } else {
             None
@@ -80,6 +106,10 @@ impl TranspositionTable {
 
     #[inline]
     pub fn store(&mut self, key: u64, score: i32, depth: u32, bound: Bound, best: Option<usize>) {
+        if self.two_way {
+            self.store_two_way(key, score, depth, bound, best);
+            return;
+        }
         let slot = &mut self.entries[(key as usize) & self.mask];
         let depth = depth.min(255) as u8;
         let replace =
@@ -100,6 +130,47 @@ impl TranspositionTable {
             best,
             age: self.age,
         };
+    }
+
+    /// Bucket of two: the first slot keeps the deepest result of the current
+    /// search, the second takes whatever the first turns away.
+    fn store_two_way(
+        &mut self,
+        key: u64,
+        score: i32,
+        depth: u32,
+        bound: Bound,
+        best: Option<usize>,
+    ) {
+        let i = (key as usize) & self.mask & !1;
+        let depth = depth.min(255) as u8;
+        let age = self.age;
+        let (first, second) = (self.entries[i], self.entries[i + 1]);
+        let old_best = if first.key == key {
+            first.best
+        } else if second.key == key {
+            second.best
+        } else {
+            NO_MOVE
+        };
+        let entry = Entry {
+            key,
+            score,
+            depth,
+            bound,
+            best: best.map_or(old_best, |m| m as u8),
+            age,
+        };
+        if first.key == key || first.key == 0 || first.age != age || depth >= first.depth {
+            // Deep slot. The entry it held, if another position's, moves
+            // down to the second slot.
+            if first.key != key && first.key != 0 {
+                self.entries[i + 1] = first;
+            }
+            self.entries[i] = entry;
+        } else {
+            self.entries[i + 1] = entry;
+        }
     }
 
     /// Share of slots used by the current search, in per mille (like UCI hashfull).
