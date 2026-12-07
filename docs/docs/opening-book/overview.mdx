@@ -19,23 +19,26 @@ searching:
 ## What is in it
 
 It holds every position up to the swap decision (three discs) on all five
-sizes, plus trees that follow the book for either colour from the empty board
-and from the engine's own pie and swap openings. 9x9 is searched deepest
-because it is the Arena board. On 6x7 the book holds proven results from a
-win/draw/loss solver.
+sizes. 9x9 (the Arena board) and 10x10 are grown best-first: from every swap
+position the book follows the lines a game is likeliest to take, several
+plies deep, and each position's value is backed up from its replies, so the
+swap decision and the choice of opening rest on searches several plies deeper
+than a single search
+([how it is grown](./building.md#9x9-and-10x10-growing-the-book-best-first)).
+The other sizes hold trees that follow the book for either colour from the
+empty board and from the engine's own pie and swap openings. On 6x7 the book
+holds proven results from a win/draw/loss solver.
 
-| Size  | Positions | Deepest search       | Notes                                                                    |
-| ----- | --------- | -------------------- | ------------------------------------------------------------------------ |
-| 6x7   | 337       | proven (272 of them) | empty board proven a win in the centre; swap opening 1,1,2 proven a draw |
-| 8x9   | 614       | 13                   |                                                                          |
-| 9x8   | 488       | 13                   |                                                                          |
-| 9x9   | 787       | 17                   | every position to the swap decision at depth 16 to 17                    |
-| 10x10 | 747       | 15                   | every position to the swap decision at depth 14 to 15                    |
+| Size  | Positions | Deepest line | Depth                                                      | Notes                                                                    |
+| ----- | --------- | ------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 6x7   | 337       | ply 5        | proven (272 of them)                                       | empty board proven a win in the centre; swap opening 1,1,2 proven a draw |
+| 8x9   | 614       | ply 5        | 13                                                         |                                                                          |
+| 9x8   | 488       | ply 5        | 13                                                         |                                                                          |
+| 9x9   | 9,848     | ply 8        | 15 at every leaf; 15 to 20 at the swap decision, backed up | 1,366 positions expanded; swap opening 2,2,5                             |
+| 10x10 | 7,674     | ply 7        | 14 at every leaf; 14 to 18 at the swap decision, backed up | 937 positions expanded; swap opening 2,3,2                               |
 
-The whole book is 2,973 positions in 39 KB. Search depths in play are about
-12 to 14 plies at a second a move on these boards, so book positions are
-searched three to five plies deeper than the engine could manage on the
-clock.
+The whole book is 18,961 positions in 241 KB, compiled into the binary;
+loading it takes a few milliseconds.
 
 <Board
   size="6x7"
@@ -53,20 +56,22 @@ reply:
 ```
 
 ```text
-Yellow to move: book move 3, score +113 (depth 17)
+Yellow to move: book move 6, score +11 (depth 19)
 replies in the book (score for the side to move after the reply):
    1: win in 3 plies (proven) (depth 3)
    2: win in 3 plies (proven) (depth 3)
-   3: -31 (depth 15)
+   3: -4 (depth 19)
+   ...
+   6: -11 (depth 18)
    ...
 ```
 
 <Board
   size="9x9"
   moves="5,5,4"
-  highlight="3:1"
+  highlight="6:1"
   toMove="auto"
-  caption="After 5, 5, 4 the book plays column 3 for Yellow (ringed)."
+  caption="After 5, 5, 4 the book plays column 6 for Yellow (ringed)."
 />
 
 Most replies are proven wins in 3 plies for the side to move after them:
@@ -76,22 +81,36 @@ the size of every section and the pie and swap openings it chose.
 
 ## What it is worth
 
-Book against no book, same evaluation, 0.1 seconds a move, paired games with
-seats exchanged and random openings (the first player's opening discs are
-random under swap, so the switch decision and the moves after it come from
-the book):
+The new book against the stage 3 book and against no book, same tuned
+evaluation, 0.1 seconds a move, paired games with seats exchanged. "Random 3"
+means the first player's three opening discs are random, so the swap decision
+and everything after it come from the book; "random 2" leaves the third disc
+to the book too. "Own openings" lets each side play its book's openings, which
+gives far fewer distinct games (about 30 in 100 on 9x9), so read those rows as
+a check, not a measurement, and they carry no Elo figure.
 
-| Board and rule | Games | Book scores                          |
-| -------------- | ----- | ------------------------------------ |
-| 9x9 swap       | 200   | 51.8% (102 wins, 95 losses, 3 draws) |
-| 10x10 swap     | 100   | 52% (52 to 48)                       |
-| 10x10 none     | 100   | 58% (58 to 42)                       |
+| Board | New book against | Openings | Games | New book scores | Elo      |
+| ----- | ---------------- | -------- | ----- | --------------- | -------- |
+| 9x9   | stage 3 book     | random 3 | 400   | 54.9% (218-179) | +34 ± 34 |
+| 9x9   | stage 3 book     | random 2 | 400   | 58.4% (231-164) | +59 ± 34 |
+| 9x9   | stage 3 book     | own      | 200   | 64.8% (129-70)  |          |
+| 9x9   | no book          | random 3 | 400   | 47.6% (187-206) | -17 ± 34 |
+| 9x9   | no book          | random 2 | 400   | 50.7% (199-193) | +5 ± 34  |
+| 9x9   | no book          | own      | 200   | 70.5% (140-58)  |          |
+| 10x10 | stage 3 book     | random 3 | 400   | 52.4% (209-190) | +17 ± 34 |
+| 10x10 | stage 3 book     | random 2 | 400   | 46.4% (185-214) | -25 ± 34 |
+| 10x10 | stage 3 book     | own      | 200   | 61.5% (123-77)  |          |
+| 10x10 | no book          | random 3 | 400   | 54.6% (218-181) | +32 ± 34 |
+| 10x10 | no book          | random 2 | 400   | 50.5% (202-198) | +3 ± 34  |
+| 10x10 | no book          | own      | 200   | 84.5% (169-31)  |          |
 
-Those numbers are for the stage 2 book, built with the hand-made evaluation.
-Games on the big boards are decided long after the book ends, and a book is
-only as good as the evaluation behind its searches, so the book was rebuilt
-with the tuned evaluation in stage 3. A stronger book with deeper lines for
-9x9 and 10x10 is next on the [roadmap](../roadmap/index.md).
+On 9x9 the new book beats the stage 3 book by 56.6% over 800 games on random
+openings, where the stage 3 book was level with no book (49.5% and 51.1% over
+400 games each). On 10x10 it is level with the stage 3 book on random
+openings (49.4% over 800) and stronger only on its own openings. Against no
+book on random openings both sizes are close to even: once the book runs out,
+a game on these boards is decided by the search, so the book's value is
+mostly in the swap decision and the opening it chooses.
 
 - [Building and extending the book](./building.md)
 - [The file format](./format.md)
