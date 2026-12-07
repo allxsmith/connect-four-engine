@@ -78,8 +78,10 @@ impl Net {
         let mut p = 20;
         let mut i16s = |n: usize| {
             let v: Vec<i16> = raw[p..p + 2 * n]
-                .chunks_exact(2)
-                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| i16::from_le_bytes(c))
                 .collect();
             p += 2 * n;
             v
@@ -87,8 +89,10 @@ impl Net {
         let w1 = i16s(INPUTS * hidden);
         let b1 = i16s(hidden);
         let w2 = raw[p..]
-            .chunks_exact(4)
-            .map(|c| i32::from_le_bytes(c.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| i32::from_le_bytes(c))
             .collect();
         Ok(Net {
             geo,
