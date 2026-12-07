@@ -40,7 +40,7 @@ USAGE:
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
                 [--explore 0.02] [--weights tuned] [--threads 1] [--seed 1]
-  c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1]
+  c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1] [--lambda 0]
                 [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
   c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
                 [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
@@ -644,12 +644,33 @@ fn cmd_tune_fit(args: &Args) -> Result<(), String> {
         }
     }
     let eval = c4engine::eval::Evaluator::new(geo, start);
-    let (train, valid) = tune::Dataset::split(&samples, args.num("valid-every", 10)?, &eval);
+    let (train_s, valid_s) = tune::split_samples(&samples, args.num("valid-every", 10)?);
+    let mut train = tune::Dataset::new(&train_s, &eval);
+    let mut valid = tune::Dataset::new(&valid_s, &eval);
     eprintln!(
         "{geo}: {} training and {} validation positions",
         train.len(),
         valid.len()
     );
+    // Targets blended with the self-play search's scores: k is fitted on the
+    // results alone, then held for the blend and the fit.
+    let lambda: f64 = args.num("lambda", 0.0)?;
+    if lambda > 0.0 {
+        // The scores are in the self-play engine's units, so they get their
+        // own scale; the fit's k is still fitted to the start weights.
+        let ks = tune::fit_score_k(&train_s);
+        let k = tune::fit_k(&train, &start.0.map(|v| v as f64));
+        let scored = samples.iter().filter(|s| s.score.is_some()).count();
+        eprintln!(
+            "targets: {:.0}% result, {:.0}% search score (score k = {ks:.6}); {scored} of {} positions have a score",
+            (1.0 - lambda) * 100.0,
+            lambda * 100.0,
+            samples.len()
+        );
+        train.blend(&train_s, lambda, ks);
+        valid.blend(&valid_s, lambda, ks);
+        cfg.k = Some(k);
+    }
     let (w, rep) = fit(&train, &valid, start, &cfg, |t, e, v| {
         eprintln!("epoch {t:>5}: train {e:.6}  valid {v:.6}");
     });

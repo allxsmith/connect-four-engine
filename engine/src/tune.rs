@@ -19,20 +19,36 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-/// One training position (both colours' discs) and the game's result.
-/// Positions rather than feature counts are stored, so the same games can be
-/// refitted after the features change.
+/// One training position (both colours' discs), the game's result and the
+/// self-play search's score for it. Positions rather than feature counts are
+/// stored, so the same games can be refitted after the features change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     pub red: u128,
     pub yellow: u128,
     /// Result for Red: 0 loss, 1 draw, 2 win.
     pub result: u8,
+    /// The search's score for Red when the engine chose the move here
+    /// (`None` for a random exploring move, and in older data files).
+    pub score: Option<i32>,
 }
 
 impl Sample {
     pub fn target(&self) -> f64 {
         self.result as f64 / 2.0
+    }
+
+    /// A blend of the result and the search's score,
+    /// `(1 - lambda) * result + lambda * sigmoid(k * score)`. A lost game no
+    /// longer marks every one of its positions as lost, only as far as the
+    /// search agrees.
+    pub fn blended_target(&self, lambda: f64, k: f64) -> f64 {
+        match self.score {
+            Some(s) if lambda > 0.0 => {
+                (1.0 - lambda) * self.target() + lambda * sigmoid(k * s as f64)
+            }
+            _ => self.target(),
+        }
     }
 
     pub fn board(&self, geo: Geometry) -> Board {
@@ -105,11 +121,9 @@ pub fn play_training_game(engine: &mut Engine, cfg: &GenConfig, rng: &mut Rng) -
     let opening = random_opening(cfg.geo, n, rng);
     let mut b = Board::from_moves(cfg.geo, &opening).expect("legal opening");
     engine.clear();
-    let mut seen: Vec<(u128, u128)> = vec![];
+    let mut seen: Vec<(u128, u128, Option<i32>)> = vec![];
     while !b.is_over() {
-        if is_quiet(&b) {
-            seen.push((b.stones(Color::Red), b.stones(Color::Yellow)));
-        }
+        let quiet = is_quiet(&b);
         let explore = cfg.explore > 0.0
             && is_quiet(&b)
             && (rng.next_u64() % 1_000_000) as f64 / 1_000_000.0 < cfg.explore;
@@ -118,13 +132,21 @@ pub fn play_training_game(engine: &mut Engine, cfg: &GenConfig, rng: &mut Rng) -
         } else {
             None
         };
-        let mv = match mv {
-            Some(m) => m,
-            None => engine
-                .search(&b, cfg.limits)
-                .best_move
-                .expect("game not over"),
+        let (mv, score) = match mv {
+            Some(m) => (m, None),
+            None => {
+                let info = engine.search(&b, cfg.limits);
+                let red = if b.side_to_move() == Color::Red {
+                    info.score
+                } else {
+                    -info.score
+                };
+                (info.best_move.expect("game not over"), Some(red))
+            }
         };
+        if quiet {
+            seen.push((b.stones(Color::Red), b.stones(Color::Yellow), score));
+        }
         b.play(mv);
     }
     let result = match b.winner() {
@@ -133,10 +155,11 @@ pub fn play_training_game(engine: &mut Engine, cfg: &GenConfig, rng: &mut Rng) -
         None => 1,
     };
     seen.into_iter()
-        .map(|(red, yellow)| Sample {
+        .map(|(red, yellow, score)| Sample {
             red,
             yellow,
             result,
+            score,
         })
         .collect()
 }
@@ -180,11 +203,17 @@ pub fn generate(cfg: &GenConfig, progress: impl Fn(u32, usize) + Sync) -> Vec<Sa
     out.into_inner().unwrap().concat()
 }
 
-const DATA_MAGIC: &[u8; 8] = b"C4TUNE02";
-const REC: usize = 33;
+const DATA_MAGIC: &[u8; 8] = b"C4TUNE03";
+/// The format before search scores were stored, still read.
+const DATA_MAGIC_02: &[u8; 8] = b"C4TUNE02";
+const REC: usize = 37;
+const REC_02: usize = 33;
+/// Stored for a sample with no search score.
+const NO_SCORE: i32 = i32::MIN;
 
 /// Save samples: magic, rows u8, cols u8, count u64, then per sample Red's
-/// and Yellow's discs (little-endian u128 each) and a result byte.
+/// and Yellow's discs (little-endian u128 each), a result byte and the
+/// search score for Red (little-endian i32, `i32::MIN` for none).
 pub fn save(path: &str, geo: Geometry, samples: &[Sample]) -> Result<(), String> {
     let mut buf = Vec::with_capacity(18 + samples.len() * REC);
     buf.extend_from_slice(DATA_MAGIC);
@@ -195,6 +224,7 @@ pub fn save(path: &str, geo: Geometry, samples: &[Sample]) -> Result<(), String>
         buf.extend_from_slice(&s.red.to_le_bytes());
         buf.extend_from_slice(&s.yellow.to_le_bytes());
         buf.push(s.result);
+        buf.extend_from_slice(&s.score.unwrap_or(NO_SCORE).to_le_bytes());
     }
     let mut f = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(&buf).map_err(|e| format!("{path}: {e}"))
@@ -206,8 +236,13 @@ pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
     std::fs::File::open(path)
         .and_then(|mut f| f.read_to_end(&mut raw))
         .map_err(|e| format!("{path}: {e}"))?;
-    if raw.len() < 18 || &raw[..8] != DATA_MAGIC {
-        return Err(format!("{path}: not a tuning data file"));
+    let rec = match raw.get(..8) {
+        Some(m) if m == DATA_MAGIC => REC,
+        Some(m) if m == DATA_MAGIC_02 => REC_02,
+        _ => return Err(format!("{path}: not a tuning data file")),
+    };
+    if raw.len() < 18 {
+        return Err(format!("{path}: truncated"));
     }
     if raw[8] as usize != geo.rows || raw[9] as usize != geo.cols {
         return Err(format!(
@@ -216,16 +251,21 @@ pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
         ));
     }
     let n = u64::from_le_bytes(raw[10..18].try_into().unwrap()) as usize;
-    if raw.len() != 18 + n * REC {
+    if raw.len() != 18 + n * rec {
         return Err(format!("{path}: truncated"));
     }
     let mut out = Vec::with_capacity(n);
-    let (chunks, _) = raw[18..].as_chunks::<REC>();
-    for chunk in chunks {
+    for chunk in raw[18..].chunks_exact(rec) {
+        let score = if rec == REC {
+            Some(i32::from_le_bytes(chunk[33..37].try_into().unwrap())).filter(|&v| v != NO_SCORE)
+        } else {
+            None
+        };
         let s = Sample {
             red: u128::from_le_bytes(chunk[..16].try_into().unwrap()),
             yellow: u128::from_le_bytes(chunk[16..32].try_into().unwrap()),
             result: chunk[32],
+            score,
         };
         if s.result > 2 {
             return Err(format!("{path}: bad result byte"));
@@ -234,6 +274,19 @@ pub fn load(path: &str, geo: Geometry) -> Result<Vec<Sample>, String> {
         out.push(s);
     }
     Ok(out)
+}
+
+/// Training and validation samples: every `every`-th sample validates.
+pub fn split_samples(samples: &[Sample], every: usize) -> (Vec<Sample>, Vec<Sample>) {
+    let (mut a, mut b) = (vec![], vec![]);
+    for (i, s) in samples.iter().enumerate() {
+        if every > 0 && i % every == every - 1 {
+            b.push(*s);
+        } else {
+            a.push(*s);
+        }
+    }
+    (a, b)
 }
 
 #[inline]
@@ -270,15 +323,18 @@ impl Dataset {
 
     /// Split off every `every`-th sample as a validation set.
     pub fn split(samples: &[Sample], every: usize, eval: &Evaluator) -> (Dataset, Dataset) {
-        let (mut a, mut b) = (vec![], vec![]);
-        for (i, s) in samples.iter().enumerate() {
-            if every > 0 && i % every == every - 1 {
-                b.push(*s);
-            } else {
-                a.push(*s);
-            }
-        }
+        let (a, b) = split_samples(samples, every);
         (Dataset::new(&a, eval), Dataset::new(&b, eval))
+    }
+
+    /// Replace the targets with [`Sample::blended_target`] (same order as
+    /// the samples the set was made from).
+    pub fn blend(&mut self, samples: &[Sample], lambda: f64, k: f64) {
+        assert_eq!(samples.len(), self.len());
+        self.y = samples
+            .iter()
+            .map(|s| s.blended_target(lambda, k))
+            .collect();
     }
 
     /// Mean squared error of `sigmoid(k * w.x)` against the results.
@@ -337,12 +393,27 @@ impl Dataset {
     }
 }
 
-/// The `k` that best fits the results with the weights held fixed
-/// (golden-section search on log k).
-pub fn fit_k(data: &Dataset, w: &[f64; NW]) -> f64 {
+/// The scale that best fits the results to the samples' search scores,
+/// `sigmoid(k * score)` (golden-section search on log k). The scores are in
+/// the self-play engine's units, which need not be the fitted weights'.
+pub fn fit_score_k(samples: &[Sample]) -> f64 {
+    let scored: Vec<(f64, f64)> = samples
+        .iter()
+        .filter_map(|s| s.score.map(|v| (v as f64, s.target())))
+        .collect();
+    golden(|k| {
+        scored
+            .iter()
+            .map(|&(v, y)| (sigmoid(k * v) - y).powi(2))
+            .sum::<f64>()
+            / scored.len().max(1) as f64
+    })
+}
+
+fn golden(f: impl Fn(f64) -> f64) -> f64 {
     let (mut lo, mut hi) = ((1e-6f64).ln(), (1.0f64).ln());
     let phi = (5f64.sqrt() - 1.0) / 2.0;
-    let f = |lk: f64| data.mse(w, lk.exp());
+    let f = |lk: f64| f(lk.exp());
     let mut a = hi - phi * (hi - lo);
     let mut b = lo + phi * (hi - lo);
     let (mut fa, mut fb) = (f(a), f(b));
@@ -364,6 +435,12 @@ pub fn fit_k(data: &Dataset, w: &[f64; NW]) -> f64 {
     ((lo + hi) / 2.0).exp()
 }
 
+/// The `k` that best fits the results with the weights held fixed
+/// (golden-section search on log k).
+pub fn fit_k(data: &Dataset, w: &[f64; NW]) -> f64 {
+    golden(|k| data.mse(w, k))
+}
+
 #[derive(Clone, Debug)]
 pub struct FitConfig {
     pub epochs: u32,
@@ -375,6 +452,8 @@ pub struct FitConfig {
     /// Keep each feature's opening and endgame weights equal (a flat fit).
     pub tied: bool,
     pub threads: usize,
+    /// The sigmoid scale, when fixed beforehand (fitted to `start` otherwise).
+    pub k: Option<f64>,
 }
 
 impl Default for FitConfig {
@@ -385,6 +464,7 @@ impl Default for FitConfig {
             frozen: vec![],
             tied: false,
             threads: 4,
+            k: None,
         }
     }
 }
@@ -411,7 +491,7 @@ pub fn fit(
     mut log: impl FnMut(u32, f64, f64),
 ) -> (EvalWeights, FitReport) {
     let mut w = start.0.map(|v| v as f64);
-    let k = fit_k(train, &w);
+    let k = cfg.k.unwrap_or_else(|| fit_k(train, &w));
     let start_train = train.mse(&w, k);
     let start_valid = valid.mse(&w, k);
     let (b1, b2, eps) = (0.9, 0.999, 1e-12);

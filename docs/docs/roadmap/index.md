@@ -6,22 +6,22 @@ slug: /roadmap
 
 The engine is built in stages, each measured against the one before.
 
-| Stage | What                                                                                       | Status                                                                      |
-| ----- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| 1     | Bitboards, alpha-beta, hand-made evaluation, pie and swap decisions, CLI, self-play, tests | Done                                                                        |
-| 2     | Opening book: proven results on 6x7, deep searches on the swap openings of the big boards  | Done                                                                        |
-| 3     | Self-play tuning per board size, SPSA, a rebuilt book, a time manager for BGA clocks       | Done                                                                        |
-| 3+    | Faster feedback loops: evaluation twice as fast, sequential-test matches, busy book builds | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17))    |
-| 3+    | A search on several threads (lazy SMP) for the command line                                | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17))    |
-| 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Done ([#12](https://github.com/allxsmith/connect-four-engine/issues/12))    |
-| 3+    | A stronger search on one core: late move reductions, search options to compare changes     | Done ([#22](https://github.com/allxsmith/connect-four-engine/issues/22))    |
-| Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                        |
-| Web   | The play page as an installable app: home screen, full screen, offline                     | Done ([install](../getting-started/install-app.mdx))                        |
-| 3+    | Self-play evaluation tuning: more data, search-backed targets, zugzwang features           | Next ([#25](https://github.com/allxsmith/connect-four-engine/issues/25))    |
-| 3+    | An endgame solver in play for 9x9 and 10x10                                                | Done ([#26](https://github.com/allxsmith/connect-four-engine/issues/26))    |
-| 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Planned ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)) |
-| 4     | An AlphaZero-style network trained from self-play                                          | Planned                                                                     |
-| 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                    |
+| Stage | What                                                                                       | Status                                                                            |
+| ----- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| 1     | Bitboards, alpha-beta, hand-made evaluation, pie and swap decisions, CLI, self-play, tests | Done                                                                              |
+| 2     | Opening book: proven results on 6x7, deep searches on the swap openings of the big boards  | Done                                                                              |
+| 3     | Self-play tuning per board size, SPSA, a rebuilt book, a time manager for BGA clocks       | Done                                                                              |
+| 3+    | Faster feedback loops: evaluation twice as fast, sequential-test matches, busy book builds | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17))          |
+| 3+    | A search on several threads (lazy SMP) for the command line                                | Done ([#17](https://github.com/allxsmith/connect-four-engine/issues/17))          |
+| 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Done ([#12](https://github.com/allxsmith/connect-four-engine/issues/12))          |
+| 3+    | A stronger search on one core: late move reductions, search options to compare changes     | Done ([#22](https://github.com/allxsmith/connect-four-engine/issues/22))          |
+| Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                              |
+| Web   | The play page as an installable app: home screen, full screen, offline                     | Done ([install](../getting-started/install-app.mdx))                              |
+| 3+    | Self-play evaluation tuning: more data, search-backed targets, zugzwang features           | Done, no gain ([#25](https://github.com/allxsmith/connect-four-engine/issues/25)) |
+| 3+    | An endgame solver in play for 9x9 and 10x10                                                | Done ([#26](https://github.com/allxsmith/connect-four-engine/issues/26))          |
+| 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Planned ([#27](https://github.com/allxsmith/connect-four-engine/issues/27))       |
+| 4     | An AlphaZero-style network trained from self-play                                          | Planned                                                                           |
+| 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                          |
 
 ## Stronger opening book
 
@@ -36,7 +36,9 @@ measured against `main`:
 
 1. [#25](https://github.com/allxsmith/connect-four-engine/issues/25): tune the
    evaluation on far more self-play data, with targets backed by deeper
-   searches and new zugzwang features.
+   searches and new zugzwang features. Done: none of it beat today's weights
+   ([Round 3](../how-it-works/tuning.md#round-3-search-backed-targets-issue-25)),
+   and the data goes on to #27.
 2. [#26](https://github.com/allxsmith/connect-four-engine/issues/26): prove
    late positions exactly with the solver during play, so won and drawn
    endings on 9x9 and 10x10 are not misplayed. Done: see

@@ -35,7 +35,7 @@ USAGE:
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
                 [--explore 0.02] [--weights tuned] [--threads 1] [--seed 1]
-  c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1]
+  c4 tune fit   --size 9x9 --data FILE[,FILE...] [--start handmade] [--scale 1] [--lambda 0]
                 [--epochs 3000] [--lr 0.5] [--freeze name,...] [--flat] [--threads 4]
   c4 tune spsa  --size 9x9 [--start tuned] [--iterations 1000] [--pairs 2]
                 [--nodes 8000] [--lr 1] [--c-frac 0.1] [--only name[.open|.end],...]
