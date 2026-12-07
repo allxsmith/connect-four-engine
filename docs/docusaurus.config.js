@@ -63,6 +63,9 @@ const config = {
     './src/plugins/robots-txt.js',
     // Hashed file name for the engine's WebAssembly module (the play page).
     './src/plugins/wasm-asset.js',
+    // Installable app: manifest and home screen icons on every page, and a
+    // service worker that keeps the play page and the engine offline.
+    './src/plugins/pwa.js',
     [
       'docusaurus-plugin-llms',
       {
@@ -108,9 +111,9 @@ const config = {
       announcementBar: {
         // Docusaurus remembers a dismissal by id: give every new announcement
         // a new id, or readers who closed the last one never see it.
-        id: 'play-in-browser-2026-12',
+        id: 'install-app-2026-12',
         content:
-          'New: <a href="/play">play the engine in your browser</a>, on every BGA size with pie and swap.',
+          'New: <a href="/docs/getting-started/install-app">install the engine as an app</a> on your phone, and <a href="/play">play it</a> offline.',
         isCloseable: true,
       },
       image: 'img/social-card.png',
@@ -200,6 +203,10 @@ const config = {
             items: [
               { label: 'Getting started', to: '/docs/getting-started/intro' },
               { label: 'Play the engine', to: '/play' },
+              {
+                label: 'Install the app',
+                to: '/docs/getting-started/install-app',
+              },
               { label: 'BGA variants', to: '/docs/variants/board-sizes' },
               { label: 'How it works', to: '/docs/how-it-works/overview' },
               { label: 'CLI reference', to: '/docs/cli/usage' },

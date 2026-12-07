@@ -22,6 +22,7 @@ pnpm install --frozen-lockfile
 pnpm gen:cli:check      # the CLI usage page matches engine/src/main.rs
 pnpm format:check
 pnpm build              # strict: broken links fail the build
+pnpm --filter docs check:pwa   # app manifest, icons and the service worker's offline list
 
 # When extension/ changes
 pnpm --filter extension build     # engine to WebAssembly, then extension/dist/

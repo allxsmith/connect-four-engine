@@ -16,6 +16,7 @@ The engine is built in stages, each measured against the one before.
 | 3+    | A stronger opening book, with deeper lines for 9x9 and 10x10 swap                          | Done ([#12](https://github.com/allxsmith/connect-four-engine/issues/12))    |
 | 3+    | A stronger search on one core: late move reductions, search options to compare changes     | Done ([#22](https://github.com/allxsmith/connect-four-engine/issues/22))    |
 | Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                        |
+| Web   | The play page as an installable app: home screen, full screen, offline                     | Done ([install](../getting-started/install-app.mdx))                        |
 | 3+    | Self-play evaluation tuning: more data, search-backed targets, zugzwang features           | Next ([#25](https://github.com/allxsmith/connect-four-engine/issues/25))    |
 | 3+    | An endgame solver in play for 9x9 and 10x10                                                | Planned ([#26](https://github.com/allxsmith/connect-four-engine/issues/26)) |
 | 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Planned ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)) |
@@ -60,6 +61,11 @@ Still open: an analysis board (set up any position and see the engine's
 evaluation). The search on several threads (lazy SMP) runs only natively;
 the play page and the extension search on one thread (see
 [Play in the browser](../getting-started/play-in-browser.md)).
+
+The play page also installs as an app on a phone or a computer: it opens full
+screen from the home screen and plays offline, engine and opening book
+included. See [Install the app](../getting-started/install-app.mdx). Tracked
+in [#30](https://github.com/allxsmith/connect-four-engine/issues/30).
 
 ## BGA browser control
 

@@ -1,0 +1,54 @@
+.install {
+  margin: 1rem 0 1.5rem;
+  padding: 0.9rem 1.1rem;
+  max-width: 46rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-left: 4px solid var(--c4-board);
+  border-radius: var(--ifm-global-radius);
+  background: var(--ifm-background-surface-color);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.text {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.button {
+  flex: 0 0 auto;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+}
+
+.steps {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.steps p {
+  margin-bottom: 0.5rem;
+}
+
+.steps ol,
+.steps ul {
+  margin-bottom: 0.5rem;
+}
+
+.small {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-700);
+}
+
+@media (max-width: 480px) {
+  .button {
+    width: 100%;
+  }
+}

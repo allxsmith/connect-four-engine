@@ -19,7 +19,9 @@
 /llms-full.txt
   Cache-Control: public, max-age=0, must-revalidate
 
-# HTML and everything else without a hash.
+# HTML and everything else without a hash. That includes sw.js, the service
+# worker for the installable app: browsers check it for a new version on every
+# visit, and it must never be cached for long or an update could stall.
 /*
   Cache-Control: public, max-age=0, must-revalidate
   X-Content-Type-Options: nosniff

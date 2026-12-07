@@ -42,6 +42,7 @@ pnpm install
 pnpm gen:cli:check
 pnpm format:check
 pnpm build
+pnpm --filter docs check:pwa   # the installable app: manifest, icons, service worker
 ```
 
 When `extension/` changes, also run its builds and tests (see the

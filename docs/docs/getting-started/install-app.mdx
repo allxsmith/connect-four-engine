@@ -1,0 +1,100 @@
+---
+title: Install the app
+description: Put the engine on your phone's home screen as an app. It opens full screen and plays offline, with its opening book. How to install it on Android, iPhone and iPad, and how the offline app works.
+---
+
+import InstallApp from '@site/src/components/InstallApp';
+
+The [play page](/play) installs as an app. It goes on your home screen (or in
+your computer's app list), opens full screen without the browser's bars, and
+plays with no network: the engine, its opening book and the page are all kept
+on the device. Nothing else is downloaded and there is no app store.
+
+<InstallApp />
+
+The button opens your browser's install dialog where the browser has one
+(Chrome, Edge and Samsung Internet), and shows the steps where it doesn't
+(Safari on iPhone and iPad, Firefox).
+
+## Android
+
+In **Chrome**, press **Install the app** above and confirm. If the button
+shows steps instead, open the **⋮** menu, tap **Add to Home screen**, then
+**Install**. **Samsung Internet**, **Edge** and **Firefox** have **Install**
+or **Add to Home screen** in their menus.
+
+The app opens on the play page with the board blue in the status bar, and
+shows up in the app drawer like any other app.
+
+## iPhone and iPad
+
+Safari has no install dialog, so a site is added from the Share menu:
+
+1. Open [connect4.allxsmith.com/play](https://connect4.allxsmith.com/play) in
+   Safari.
+2. Tap **Share** (the square with an arrow). In iOS 26 it is under the **•••**
+   button beside the address bar.
+3. Tap **Add to Home Screen**. Scroll down the list if it isn't in view.
+4. Leave **Open as Web App** on if it is shown, then tap **Add**.
+
+Chrome and other browsers on iPhone have **Add to Home Screen** in their own
+Share menu too.
+
+## On a computer
+
+**Chrome** and **Edge** show an install icon at the right end of the address
+bar on any page of this site, and the button above uses the same dialog. In
+**Safari** on a Mac, choose **File**, then **Add to Dock**.
+
+## Offline and updates
+
+- The first visit stores everything the play page needs: the page, the
+  engine's WebAssembly module (about 440 KB, most of it the opening book), and
+  the site's scripts, styles and fonts. After that the app starts and plays
+  with no network, on every board size and opening rule.
+- The home page is kept too, and so is every other page of this site once you
+  have opened it online.
+- With a network, pages come from the site first, so a new engine or page
+  reaches you the next time you open the app. If the network takes longer
+  than three seconds, the app shows the stored copy and updates it in the
+  background.
+- To remove the app, delete it like any other app: long-press its icon and
+  remove it. Its stored files go with it.
+
+## How it works
+
+Three standard pieces make a site installable. All of them are in `docs/`:
+
+- **Manifest**, `static/manifest.webmanifest`: the app's name, its start
+  page (`/play`), full-screen display, colours and icons.
+- **Icons**, `static/img/app/`: 192 and 512 px icons, a maskable icon that
+  Android launchers cut to their own shape, and the Apple touch icon, drawn by
+  `scripts/make-app-icons.py` from the favicon's design.
+- **Service worker**, `src/pwa/service-worker.js`, written to `build/sw.js`:
+  keeps the play page, the engine and the site's hashed scripts, styles and
+  fonts in a cache, and answers from it when there is no network.
+
+`src/plugins/pwa.js` ties them together. It adds the manifest link, the Apple
+touch icon and the browser bar colour to every page; it registers the service
+worker from a client module (`src/pwa/register.js`) in production builds; and
+after each build it writes `build/sw.js` with the list of files to keep and a
+version made from their contents. A deploy that changes any of those files
+makes a new `sw.js`: the browser fetches it on the next visit, fills a new
+cache in the background, switches to it and deletes the old one. Files under
+`/assets/` carry a content hash in their names, so the service worker answers
+those from the cache first; pages go to the network first.
+
+The **Install the app** button is `src/components/InstallApp`, on the play
+page and on this page. Chrome, Edge and Samsung Internet fire a
+`beforeinstallprompt` event when a site can be installed; the site keeps it
+from the moment it loads (`src/pwa/install.js`), and the button opens that
+dialog. Without the event, the button shows the steps for the browser. Once
+the page runs as the installed app, the play page hides the button.
+
+Two checks in CI cover the app. `scripts/check-pwa.mjs` reads the built site:
+the manifest, the size of every icon, and the service worker's list of files,
+which must hold the play page, the engine and every script and style of the
+build. The play page check (`scripts/check-play.mjs`) runs it in a browser: it
+reads the manifest, waits for the service worker, reloads the play
+page with the network off and plays a move, and presses the button as an
+Android browser with an install dialog and as Safari on an iPhone.
