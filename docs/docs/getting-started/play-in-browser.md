@@ -8,7 +8,8 @@ same Rust code as `c4`, compiled to WebAssembly, so it plays every BGA board
 size (6x7, 8x9, 9x8, 9x9 and 10x10) under every opening rule (none, pie and
 swap), and it uses the same opening book and the same tuned evaluation.
 Nothing is installed and nothing is sent to a server: the page downloads the
-engine once (about 210 KB) and every search runs on your machine.
+engine once (about 440 KB, most of it the opening book) and every search runs
+on your machine.
 
 ## Playing
 

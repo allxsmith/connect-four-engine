@@ -3,6 +3,7 @@
 use c4engine::board::{parse_moves, Board, Geometry};
 use c4engine::book::Book;
 use c4engine::bookgen::{build, ply_histogram, GenConfig};
+use c4engine::bookgrow::{backed_up_book, describe, grow, GrowConfig};
 use c4engine::clock::Clock;
 use c4engine::eval::{EvalWeights, FEATURE_NAMES};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
@@ -30,6 +31,10 @@ USAGE:
   c4 perft    [--size 6x7] --depth 7
   c4 book build --size 9x9 [--full 3] [--tree 0] [--plan-tree 0] [--depth 12]
                 [--nodes N] [--solve-nodes N] [--threads 1] [--hash 64] [--out engine/book/opening.c4b]
+  c4 book grow  --size 9x9 --state PATH [--into engine/book/opening.c4b] [--depth 13] [--nodes N]
+                [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
+                [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
+                [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
@@ -188,8 +193,9 @@ fn main() {
             "info" => cmd_book_info(&args),
             "probe" => cmd_book_probe(&args),
             "copy" => cmd_book_copy(&args),
+            "grow" => cmd_book_grow(&args),
             other => Err(format!(
-                "unknown book command '{other}' (build, info or probe)"
+                "unknown book command '{other}' (build, grow, copy, info or probe)"
             )),
         });
         if let Err(e) = result {
@@ -845,6 +851,89 @@ fn cmd_book_build(args: &Args) -> Result<(), String> {
         stats.reused,
         t.elapsed().as_secs_f64()
     );
+    Ok(())
+}
+
+fn cmd_book_grow(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let state_path = args
+        .get("state")
+        .ok_or("--state PATH (the search results to grow) is required")?
+        .to_string();
+    let mut state = if std::path::Path::new(&state_path).exists() {
+        Book::load(&state_path)?
+    } else {
+        Book::new()
+    };
+    let mut cfg = GrowConfig::new(geo);
+    cfg.full = args.num("full", cfg.full)?;
+    cfg.depth = args.num("depth", cfg.depth)?;
+    cfg.nodes = match args.get("nodes") {
+        Some(_) => Some(args.num("nodes", 0u64)?),
+        None => None,
+    };
+    cfg.threads = args.num(
+        "threads",
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1),
+    )?;
+    cfg.hash_mb = args.num("hash", cfg.hash_mb)?;
+    cfg.batch = args.num("batch", cfg.batch)?;
+    cfg.budget = args.num("budget", cfg.budget)?;
+    cfg.seconds = match args.get("minutes") {
+        Some(_) => Some(args.num("minutes", 0f64)? * 60.0),
+        None => None,
+    };
+    cfg.max_ply = args.num("max-ply", cfg.max_ply)?;
+    cfg.ply_cost = args.num("ply-cost", cfg.ply_cost)?;
+    cfg.scale = args.num("scale", cfg.scale)?;
+    cfg.swap_offset = args.num("swap-offset", cfg.swap_offset)?;
+    cfg.pie_offset = args.num("pie-offset", cfg.pie_offset)?;
+    cfg.standard_offset = args.num("standard-offset", cfg.standard_offset)?;
+    cfg.cutoff = args.num("cutoff", cfg.cutoff)?;
+    eprintln!(
+        "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, state {state_path}",
+        cfg.depth, cfg.budget, cfg.batch, cfg.threads
+    );
+    let t = Instant::now();
+    let mut save_err = None;
+    let stats = grow(
+        &mut state,
+        &cfg,
+        &mut |b: &Book| {
+            if let Err(e) = b.save(&state_path) {
+                save_err = Some(e);
+            }
+        },
+        &mut |line| eprintln!("{line}"),
+    );
+    if let Some(e) = save_err {
+        return Err(e);
+    }
+    state.save(&state_path)?;
+    println!(
+        "{geo}: {} searched, {} expanded in {:.0}s",
+        stats.searched,
+        stats.expanded,
+        t.elapsed().as_secs_f64()
+    );
+    for line in describe(&state, &cfg) {
+        println!("{line}");
+    }
+    if let Some(into) = args.get("into") {
+        let mut book = if std::path::Path::new(into).exists() {
+            Book::load(into)?
+        } else {
+            Book::new()
+        };
+        book.copy_section(&backed_up_book(&state, &cfg), geo);
+        book.save(into)?;
+        println!(
+            "{geo}: {} positions written to {into}",
+            book.section(geo).map_or(0, |s| s.entries.len())
+        );
+    }
     Ok(())
 }
 

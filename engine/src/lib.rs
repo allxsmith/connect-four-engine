@@ -9,6 +9,7 @@
 //! * [`opening`]: BGA's opening rules (none, pie, swap) and the game flow.
 //! * [`book`]: the opening book (format, lookup with mirror symmetry).
 //! * [`bookgen`]: building the book by deep offline search.
+//! * [`bookgrow`]: growing deep 9x9 and 10x10 lines best-first, with negamax backup.
 //! * [`solver`]: a win/draw/loss solver used for the 6x7 book.
 //! * [`selfplay`]: engine-vs-engine games and matches.
 //! * [`tune`]: self-play tuning of the evaluation weights (Texel's method).
@@ -17,6 +18,7 @@
 pub mod board;
 pub mod book;
 pub mod bookgen;
+pub mod bookgrow;
 pub mod clock;
 pub mod eval;
 pub mod opening;

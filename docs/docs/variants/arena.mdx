@@ -5,9 +5,10 @@ description: BGA's Arena mode for Connect Four, 9x9 with the swap rule, and the 
 
 BGA's Arena mode is locked to one setup: **9x9 with the swap rule**. It is
 the board the engine is tuned hardest for, and the one its opening book
-searches deepest (every position up to the swap decision, at depth 16 to 17).
+searches deepest (every position up to the swap decision, and the likeliest
+lines after it to ply 8, with values backed up from depth 15 searches).
 
-<Board size="9x9" moves="1,9,1" caption="The engine's swap opening on 9x9." />
+<Board size="9x9" moves="2,2,5" caption="The engine's swap opening on 9x9." />
 
 Play it:
 
