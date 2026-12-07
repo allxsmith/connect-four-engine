@@ -1,11 +1,13 @@
 ---
 title: Search
-description: Negamax alpha-beta with iterative deepening, a transposition table and Connect Four pruning.
+description: Negamax alpha-beta with iterative deepening, late move reductions, a transposition table and Connect Four pruning.
 ---
 
 The search (`engine/src/search.rs`) is negamax alpha-beta with iterative
-deepening and principal variation search, backed by a Zobrist-keyed
-transposition table (`engine/src/tt.rs`).
+deepening, principal variation search and late move reductions, backed by a
+Zobrist-keyed transposition table (`engine/src/tt.rs`). It runs on one core,
+the same in the terminal, on the [play page](/play) and in the
+[BGA extension](../getting-started/bga-extension.md).
 
 ## Move ordering
 
@@ -16,6 +18,88 @@ moves by:
 2. the number of threats a move creates,
 3. the history heuristic (moves that caused cut-offs before),
 4. closeness to the centre.
+
+## Late move reductions
+
+With good ordering, the moves near the end of the list rarely turn out best.
+From the fourth move on, a quiet move (one that makes no new threat and is
+not the hash table's move) is first searched one ply shallower, with a null
+window. Only if it beats the best score so far is it searched again at full
+depth. A move is reduced only with at least 3 plies of depth left, never
+when it is the only legal move, and never a forced block.
+
+That saves most of the work on moves that lose anyway, so the search goes
+deeper in the same time: to depth 14 on the empty 9x9 board it needs about
+1.4 million nodes instead of about 5 million. Measured against the search
+without it, at 0.1 s a move with the swap rule (issue
+[#22](https://github.com/allxsmith/connect-four-engine/issues/22)):
+
+| Board       | Games | New search scores | Elo      | SPRT [0, 10] |
+| ----------- | ----- | ----------------- | -------- | ------------ |
+| 9x9, swap   | 1,356 | 54.2%             | +29 ± 19 | H1 (better)  |
+| 10x10, swap | 1,552 | 53.6%             | +25 ± 17 | H1 (better)  |
+
+Both sides used the tuned evaluation and the built-in book, on 4 threads
+(one game per core). In 1 second on the empty board, `c4 bench` reaches one
+or two plies deeper than before:
+
+| Board | Depth before | Depth now |
+| ----- | ------------ | --------- |
+| 6x7   | 14           | 16        |
+| 8x9   | 12           | 13        |
+| 9x8   | 14           | 15        |
+| 9x9   | 13           | 14        |
+| 10x10 | 13           | 14        |
+
+The node rate drops by about a tenth, for the extra threat count per node
+that tells quiet moves apart.
+
+## Search options
+
+Search features can be switched on and off (`SearchOptions` in
+`engine/src/search.rs`, `--search` on the command line), so a change to the
+search can be measured against the search without it in one binary:
+
+| Option         | Default | What it does                                                           |
+| -------------- | ------- | ---------------------------------------------------------------------- |
+| `lmr`          | on      | late move reductions                                                   |
+| `lmr-moves`    | 3       | moves before this place in the list are never reduced                  |
+| `lmr-depth`    | 3       | depth left from which a move can be reduced                            |
+| `killers`      | off     | two killer moves per ply, ordered after threat-making moves            |
+| `aspiration`   | 0 (off) | a window of this many points around the last score, widened on failure |
+| `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest    |
+
+`classic` is the search before issue #22: every option off. A test checks
+that it searches exactly the same nodes and finds the same moves and scores
+as the search did before options existed, so a match against it measures
+only what an option adds.
+
+```sh
+./target/release/c4 match --size 9x9 --rule swap --time 0.1 --sprt 0,10 \
+    --a-search default --b-search classic --b tuned
+./target/release/c4 analyze --size 9x9 --moves 5,5,4 --search classic,lmr=on
+```
+
+Each option was screened on 9x9 swap at 20,000 nodes a move, against late
+move reductions from the third move in the list (the first setting tried):
+
+| Change on top                    | Result (A's score)                 | SPRT [0, 10]   |
+| -------------------------------- | ---------------------------------- | -------------- |
+| `lmr-moves=3` (kept)             | 53.9% of 1,404 games, +27 ± 18 Elo | H1 (better)    |
+| `lmr-depth=4`                    | 53.2% of 1,880 games, +22 ± 16 Elo | H1             |
+| `lmr-moves=3` plus `lmr-depth=4` | 49.2% of 2,000 games, -5 ± 15 Elo  | no decision \* |
+| `lmr-depth=2`                    | 52.8% of 2,000 games, +19 ± 15 Elo | no decision    |
+| `lmr-moves=1`                    | 51.5% of 2,000 games, +11 ± 15 Elo | no decision    |
+| `aspiration=50`                  | 51.2% of 2,000 games, +8 ± 15 Elo  | no decision    |
+| `killers=on`                     | 51.2% of 4,000 games, +8 ± 11 Elo  | no decision    |
+| `two-way-hash=on`                | 49.3% of 682 games, -5 ± 26 Elo    | H0 (no better) |
+
+\* Against `lmr-moves=3`, so the higher minimum depth added nothing once
+reductions start at the fourth move.
+
+A two-entry bucket helps only when the hash table fills up, which a 64 MB
+table rarely does at BGA's clock. Killers mostly repeat what the history
+heuristic already knows on boards with at most ten columns.
 
 ## Connect Four pruning
 
@@ -46,7 +130,8 @@ drawn or lost, which the opening book uses for its proven entries.
 
 ## Speed and depth
 
-On one core of the build machine, 1 second per position:
+On one core of the build machine, 1 second per position (measured before
+late move reductions, which reach about one or two plies deeper in the same time):
 
 | Size  | Nodes per second   | Depth from the empty board |
 | ----- | ------------------ | -------------------------- |

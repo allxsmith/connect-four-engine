@@ -85,6 +85,112 @@ impl Limits {
     }
 }
 
+/// Search features that can be switched on and off, so a change to the
+/// search can be measured against the search without it in one binary
+/// (`c4 match --a-search ... --b-search ...`). [`SearchOptions::classic`] is
+/// the search as it was before these options existed (issue #22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Late move reductions: quiet moves late in the list are searched with
+    /// less depth first, and again at full depth only if they beat alpha.
+    pub lmr: bool,
+    /// Depth left from which a move can be reduced (at least 2).
+    pub lmr_depth: u32,
+    /// Moves before this place in the list are never reduced.
+    pub lmr_moves: u32,
+    /// Aspiration windows: each iteration from depth 4 starts with a window
+    /// of this many points around the last score (0 = off).
+    pub aspiration: i32,
+    /// Two killer moves per ply, ordered just after threat-making moves.
+    pub killers: bool,
+    /// Two entries per hash table bucket (deepest and newest).
+    pub two_way_hash: bool,
+}
+
+impl SearchOptions {
+    /// The search before issue #22: no reductions, full windows, no killers,
+    /// one hash entry per slot.
+    pub fn classic() -> SearchOptions {
+        SearchOptions {
+            lmr: false,
+            lmr_depth: 3,
+            lmr_moves: 3,
+            aspiration: 0,
+            killers: false,
+            two_way_hash: false,
+        }
+    }
+
+    /// `classic` or `default`, then any of `lmr`, `killers`, `two-way-hash`
+    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration` (numbers), as
+    /// `name=value` after commas: `default,lmr=off`.
+    pub fn parse(spec: &str) -> Result<SearchOptions, String> {
+        let mut parts = spec.split(',').map(str::trim);
+        let mut o = match parts.next().unwrap_or("") {
+            "classic" => SearchOptions::classic(),
+            "default" | "" => SearchOptions::default(),
+            other => return Err(format!("unknown search '{other}' (classic or default)")),
+        };
+        for part in parts {
+            let (name, value) = part
+                .split_once('=')
+                .ok_or_else(|| format!("search option '{part}' needs name=value"))?;
+            let on = || match value {
+                "on" | "1" | "true" => Ok(true),
+                "off" | "0" | "false" => Ok(false),
+                _ => Err(format!(
+                    "search option {name} takes on or off, not '{value}'"
+                )),
+            };
+            let num = || {
+                value
+                    .parse::<i64>()
+                    .map_err(|_| format!("search option {name} takes a number, not '{value}'"))
+            };
+            match name {
+                "lmr" => o.lmr = on()?,
+                "lmr-depth" => o.lmr_depth = num()?.max(2) as u32,
+                "lmr-moves" => o.lmr_moves = num()?.max(1) as u32,
+                "aspiration" => o.aspiration = num()?.max(0) as i32,
+                "killers" => o.killers = on()?,
+                "two-way-hash" => o.two_way_hash = on()?,
+                _ => return Err(format!("unknown search option '{name}'")),
+            }
+        }
+        Ok(o)
+    }
+}
+
+impl Default for SearchOptions {
+    /// The engine's search: `classic` plus every feature that won its own
+    /// match (issue #22). So far that is late move reductions, from the
+    /// fourth move in the list with at least 3 plies left. Killers, aspiration
+    /// windows and two-entry buckets did not win theirs and stay off.
+    fn default() -> SearchOptions {
+        SearchOptions {
+            lmr: true,
+            ..SearchOptions::classic()
+        }
+    }
+}
+
+impl std::fmt::Display for SearchOptions {
+    /// The full spec, which [`SearchOptions::parse`] reads back.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let on = |b: bool| if b { "on" } else { "off" };
+        write!(
+            f,
+            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={}",
+            on(self.lmr),
+            self.lmr_depth,
+            self.lmr_moves,
+            self.aspiration,
+            on(self.killers),
+            on(self.two_way_hash)
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SearchInfo {
     /// Best column (0-based), `None` only when the game is already over.
@@ -116,6 +222,9 @@ pub struct Engine {
     tt: TranspositionTable,
     eval: Evaluator,
     history: [[u32; MAX_COLS]; 2],
+    /// Two killer moves per ply (absolute disc count), `NO_MOVE` when empty.
+    killers: Vec<[u8; 2]>,
+    options: SearchOptions,
     nodes: u64,
     stop: bool,
     deadline: Option<Instant>,
@@ -127,10 +236,18 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(geo: Geometry, weights: EvalWeights, hash_mb: usize) -> Engine {
+        let mut e = Engine::bare(geo, weights, hash_mb);
+        e.set_options(SearchOptions::default());
+        e
+    }
+
+    fn bare(geo: Geometry, weights: EvalWeights, hash_mb: usize) -> Engine {
         Engine {
             tt: TranspositionTable::new(hash_mb),
             eval: Evaluator::new(geo, weights),
             history: [[0; MAX_COLS]; 2],
+            killers: vec![[NO_MOVE; 2]; geo.cells() + 2],
+            options: SearchOptions::classic(),
             nodes: 0,
             stop: false,
             deadline: None,
@@ -138,6 +255,17 @@ impl Engine {
             book: None,
             verbose: false,
         }
+    }
+
+    /// Switch search features on or off (see [`SearchOptions`]). Changing the
+    /// hash table layout clears the table.
+    pub fn set_options(&mut self, options: SearchOptions) {
+        self.options = options;
+        self.tt.set_two_way(options.two_way_hash);
+    }
+
+    pub fn options(&self) -> SearchOptions {
+        self.options
     }
 
     pub fn with_defaults(geo: Geometry) -> Engine {
@@ -172,6 +300,7 @@ impl Engine {
     pub fn clear(&mut self) {
         self.tt.clear();
         self.history = [[0; MAX_COLS]; 2];
+        self.killers.iter_mut().for_each(|k| *k = [NO_MOVE; 2]);
     }
 
     fn ensure_geometry(&mut self, geo: Geometry) {
@@ -184,6 +313,7 @@ impl Engine {
                 self.eval.weights
             };
             self.eval = Evaluator::new(geo, w);
+            self.killers = vec![[NO_MOVE; 2]; geo.cells() + 2];
             self.clear();
         }
     }
@@ -203,6 +333,9 @@ impl Engine {
             for h in side.iter_mut() {
                 *h /= 4;
             }
+        }
+        if self.options.killers {
+            self.killers.iter_mut().for_each(|k| *k = [NO_MOVE; 2]);
         }
         self.nodes = 0;
         self.stop = false;
@@ -245,7 +378,7 @@ impl Engine {
         info.best_move = Some(root_moves[0]);
 
         for depth in 1..=max_depth {
-            let (score, mv, complete) = self.root(board, depth, &mut root_moves);
+            let (score, mv, complete) = self.aspiration(board, depth, &mut root_moves, &info);
             if !complete {
                 // Keep the last full iteration, unless we had none.
                 if info.depth == 0 {
@@ -298,9 +431,57 @@ impl Engine {
         info
     }
 
-    fn root(&mut self, b: &Board, depth: u32, moves: &mut Vec<usize>) -> (i32, usize, bool) {
-        let mut alpha = -INF;
-        let beta = INF;
+    /// One iteration, inside an aspiration window around the last score when
+    /// that option is on, widened and searched again whenever the score falls
+    /// outside it.
+    fn aspiration(
+        &mut self,
+        b: &Board,
+        depth: u32,
+        moves: &mut Vec<usize>,
+        last: &SearchInfo,
+    ) -> (i32, usize, bool) {
+        let w = self.options.aspiration;
+        if w <= 0 || depth < 4 || last.depth == 0 || is_mate_score(last.score) {
+            return self.root(b, depth, moves, -INF, INF);
+        }
+        let mut delta = w;
+        let mut alpha = (last.score - delta).max(-INF);
+        let mut beta = (last.score + delta).min(INF);
+        loop {
+            let (score, mv, complete) = self.root(b, depth, moves, alpha, beta);
+            if !complete {
+                return (score, mv, false);
+            }
+            if score <= alpha && alpha > -INF {
+                delta *= 4;
+                alpha = if delta >= 64 * w {
+                    -INF
+                } else {
+                    (score - delta).max(-INF)
+                };
+            } else if score >= beta && beta < INF {
+                delta *= 4;
+                beta = if delta >= 64 * w {
+                    INF
+                } else {
+                    (score + delta).min(INF)
+                };
+            } else {
+                return (score, mv, true);
+            }
+        }
+    }
+
+    fn root(
+        &mut self,
+        b: &Board,
+        depth: u32,
+        moves: &mut Vec<usize>,
+        mut alpha: i32,
+        beta: i32,
+    ) -> (i32, usize, bool) {
+        let alpha_orig = alpha;
         let mut best_move = moves[0];
         let mut best_score = -INF;
         for (i, &m) in moves.iter().enumerate() {
@@ -325,13 +506,23 @@ impl Engine {
             if s > alpha {
                 alpha = s;
             }
+            if alpha >= beta {
+                break; // only inside an aspiration window
+            }
         }
         if let Some(pos) = moves.iter().position(|&m| m == best_move) {
             let m = moves.remove(pos);
             moves.insert(0, m);
         }
+        let bound = if best_score <= alpha_orig {
+            Bound::Upper
+        } else if best_score >= beta {
+            Bound::Lower
+        } else {
+            Bound::Exact
+        };
         self.tt
-            .store(b.hash(), best_score, depth, Bound::Exact, Some(best_move));
+            .store(b.hash(), best_score, depth, bound, Some(best_move));
         (best_score, best_move, true)
     }
 
@@ -424,22 +615,49 @@ impl Engine {
         let mask = b.mask();
         let full = b.full();
         let side = me.index();
-        let mut list = [(0i64, 0usize); MAX_COLS];
+        let opts = self.options;
+        let ply = plies as usize;
+        let killers = if opts.killers {
+            self.killers[ply]
+        } else {
+            [NO_MOVE; 2]
+        };
+        let threats_now = if opts.lmr {
+            winning_cells(mine, mask, full, stride).count_ones() as i64
+        } else {
+            0
+        };
+        // (ordering key, column, quiet: makes no new threat and is not the
+        // hash or a killer move, so it may be reduced)
+        let mut list = [(0i64, 0usize, false); MAX_COLS];
         let mut n = 0;
         let mut bits = candidates;
         while bits != 0 {
             let cell = 1u128 << bits.trailing_zeros();
             bits ^= cell;
             let col = geo.col_of(cell.trailing_zeros() as usize);
-            let key = if col as u8 == tt_move {
-                1i64 << 50
+            let (key, quiet) = if col as u8 == tt_move {
+                (1i64 << 50, false)
             } else {
                 let threats =
                     winning_cells(mine | cell, mask | cell, full, stride).count_ones() as i64;
                 let centre = geo.cols as i64 - (2 * col as i64 - (geo.cols as i64 - 1)).abs();
-                (threats << 32) + ((self.history[side][col].min(1 << 24) as i64) << 4) + centre
+                let killer = if col as u8 == killers[0] {
+                    1i64 << 31
+                } else if col as u8 == killers[1] {
+                    1i64 << 30
+                } else {
+                    0
+                };
+                (
+                    (threats << 32)
+                        + killer
+                        + ((self.history[side][col].min(1 << 24) as i64) << 4)
+                        + centre,
+                    killer == 0 && threats <= threats_now,
+                )
             };
-            list[n] = (key, col);
+            list[n] = (key, col, quiet);
             n += 1;
         }
         // Insertion sort, descending; at most 10 entries.
@@ -454,13 +672,28 @@ impl Engine {
         let alpha_orig = alpha;
         let mut best = -INF;
         let mut best_move = list[0].1;
-        for (i, &(_, col)) in list[..n].iter().enumerate() {
+        let reduce_from = if opts.lmr && !single && depth >= opts.lmr_depth {
+            opts.lmr_moves as usize
+        } else {
+            usize::MAX
+        };
+        for (i, &(_, col, quiet)) in list[..n].iter().enumerate() {
             let mut child = *b;
             child.play(col);
             let s = if i == 0 {
                 -self.negamax(&child, child_depth, -beta, -alpha)
             } else {
-                let mut s = -self.negamax(&child, child_depth, -alpha - 1, -alpha);
+                // A late quiet move is first searched one ply shallower; only
+                // if it beats alpha there does it get the full depth.
+                let reduced = i >= reduce_from && quiet;
+                let mut s = if reduced {
+                    -self.negamax(&child, child_depth - 1, -alpha - 1, -alpha)
+                } else {
+                    alpha + 1
+                };
+                if s > alpha && !self.stop {
+                    s = -self.negamax(&child, child_depth, -alpha - 1, -alpha);
+                }
                 if s > alpha && s < beta && !self.stop {
                     s = -self.negamax(&child, child_depth, -beta, -alpha);
                 }
@@ -478,6 +711,10 @@ impl Engine {
             }
             if alpha >= beta {
                 self.history[side][col] += depth * depth + 1;
+                if opts.killers && col as u8 != tt_move && self.killers[ply][0] != col as u8 {
+                    self.killers[ply][1] = self.killers[ply][0];
+                    self.killers[ply][0] = col as u8;
+                }
                 break;
             }
         }
