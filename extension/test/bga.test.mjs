@@ -28,6 +28,52 @@ test('table option labels', () => {
   assert.equal(C4BGA.parseIncrement('Turn-based'), null);
 });
 
+test('approved opponents for rated games', () => {
+  const players = {
+    11: { name: 'Me' },
+    22: { name: 'DadPlays' },
+  };
+  assert.deepEqual(
+    C4BGA.parseApproved(' dadplays \n\n@Other  Acct\r\nDADPLAYS'),
+    ['dadplays', 'other acct']
+  );
+  assert.deepEqual(C4BGA.parseApproved(''), []);
+  // Empty list: never, exactly as before.
+  assert.equal(C4BGA.approvedOpponents(players, '11', '').ok, false);
+  // On the list, whatever the case and spacing.
+  const yes = C4BGA.approvedOpponents(players, '11', 'someone\n  DADPLAYS ');
+  assert.equal(yes.ok, true);
+  assert.deepEqual(yes.opponents, ['DadPlays']);
+  // Not on the list.
+  const no = C4BGA.approvedOpponents(players, '11', 'dadplays2');
+  assert.equal(no.ok, false);
+  assert.deepEqual(no.unlisted, ['DadPlays']);
+  // Your own name on the list doesn't count for your opponent.
+  assert.equal(C4BGA.approvedOpponents(players, '11', 'me').ok, false);
+  // An opponent whose name can't be read, or no opponent at all: off.
+  assert.equal(
+    C4BGA.approvedOpponents(
+      { 11: { name: 'Me' }, 22: { name: '' } },
+      '11',
+      'me'
+    ).ok,
+    false
+  );
+  assert.equal(
+    C4BGA.approvedOpponents({ 11: { name: 'Me' } }, '11', 'me').ok,
+    false
+  );
+  // Every opponent must be listed.
+  assert.equal(
+    C4BGA.approvedOpponents(
+      { ...players, 33: { name: 'Stranger' } },
+      '11',
+      'dadplays'
+    ).ok,
+    false
+  );
+});
+
 test('clock text', () => {
   assert.equal(C4BGA.parseClock('1:21'), 81);
   assert.equal(C4BGA.parseClock('12:05'), 725);

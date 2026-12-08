@@ -43,8 +43,9 @@
   }
 
   /**
-   * The game mode decides whether the helper may run at all: only unrated
-   * (training) games. Returns 'training', 'rated', 'arena' or 'unknown'.
+   * The game mode decides whether the helper may run at all: unrated
+   * (training) games, and rated games against approved opponents only (see
+   * approvedOpponents). Returns 'training', 'rated', 'arena' or 'unknown'.
    */
   function parseGameMode(label) {
     const s = String(label || '').toLowerCase();
@@ -54,6 +55,67 @@
       return 'training';
     if (/normal|ranked|elo/.test(s)) return 'rated';
     return 'unknown';
+  }
+
+  /**
+   * A BGA username made comparable: trimmed, inner spaces collapsed, a
+   * leading @ dropped, lower case. BGA names are matched without regard to
+   * case.
+   */
+  function normalizeName(name) {
+    return String(name || '')
+      .normalize('NFC')
+      .trim()
+      .replace(/^@+/, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  }
+
+  /**
+   * The options page's "approved opponents for rated games" text, one BGA
+   * username per line, as a list of normalized names with blanks and repeats
+   * dropped. Also takes an array (one name per entry).
+   */
+  function parseApproved(text) {
+    const lines = Array.isArray(text)
+      ? text
+      : String(text || '').split(/\r?\n/);
+    const out = [];
+    for (const line of lines) {
+      const n = normalizeName(line);
+      if (n && !out.includes(n)) out.push(n);
+    }
+    return out;
+  }
+
+  /**
+   * Whether every opponent at a table is on the approved list, for rated
+   * games. players: {id: {name}}, as page.js reads them; playerId: yours.
+   * Returns {ok, opponents (their names as BGA shows them), unlisted}.
+   * Not ok when the list is empty, when there is no opponent, or when an
+   * opponent's name can't be read: when in doubt, the helper stays off.
+   */
+  function approvedOpponents(players, playerId, approved) {
+    const list = parseApproved(approved);
+    const opponents = [];
+    const unlisted = [];
+    let unreadable = false;
+    for (const [id, p] of Object.entries(players || {})) {
+      if (String(id) === String(playerId)) continue;
+      const shown = String((p && p.name) || '').trim();
+      if (!normalizeName(shown)) {
+        unreadable = true;
+        continue;
+      }
+      opponents.push(shown);
+      if (!list.includes(normalizeName(shown))) unlisted.push(shown);
+    }
+    const ok =
+      list.length > 0 &&
+      opponents.length > 0 &&
+      !unreadable &&
+      unlisted.length === 0;
+    return { ok, opponents, unlisted };
   }
 
   /** Seconds from a clock text: "1:21", "12:05", "1:02:03", "-0:05" (0). */
@@ -351,6 +413,9 @@
     parseRule,
     parseSize,
     parseGameMode,
+    normalizeName,
+    parseApproved,
+    approvedOpponents,
     parseClock,
     parseIncrement,
     clockArg,

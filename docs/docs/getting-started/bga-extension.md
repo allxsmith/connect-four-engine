@@ -1,6 +1,6 @@
 ---
 title: Board Game Arena helper (Chrome extension)
-description: A Chrome extension that shows the engine's move on Board Game Arena's Connect Four, for friendly unrated games. Installing it, what it reads, suggest, confirm and auto-play, and its limits.
+description: A Chrome extension that shows the engine's move on Board Game Arena's Connect Four, for friendly games with people who know. Installing it, what it reads, rated games against approved opponents, suggest, confirm and auto-play, and its limits.
 ---
 
 The extension in [`extension/`](https://github.com/allxsmith/connect-four-engine/tree/main/extension)
@@ -12,10 +12,12 @@ badge on the page. By default it only suggests: you play the move yourself.
 :::danger Friendly games only
 
 BGA's terms of use forbid automated play and outside help in games, and an
-account that uses a bot can be closed. Use this only in **unrated (Training
-mode) games with people who know you're using it**, such as a friendly match
-with family. Never use it in rated games, Arena, tournaments, or against
-strangers. Any risk to your BGA account is yours.
+account that uses a bot can be closed. Use this only **with people who know
+you're using it**, such as a friendly match with family: in unrated (Training
+mode) games, or in rated games against the opponents you list in the options
+(see [Rated games](#rated-games-against-approved-opponents)). Never use it in
+Arena, tournaments, or against strangers. Any risk to your BGA account is
+yours, and a rated game it helped in still counts on both players' ratings.
 
 :::
 
@@ -24,10 +26,12 @@ strangers. Any risk to your BGA account is yours.
 - **Off until you switch it on.** At every table the badge starts as OFF.
   You switch it on for that one game with **Turn on for this game**. A new
   table starts off again.
-- **Only at unrated tables you play at.** It switches on only when the
-  table's game mode reads as Training mode. At a rated (Normal mode) or Arena
-  table, while watching someone else's game, or when it can't tell, the badge
-  says why it is off and offers no way to switch on.
+- **Only at tables you play at, and only friendly ones.** It switches on
+  when the table's game mode reads as Training mode, or at a rated (Normal
+  mode) table when your opponent is on your
+  [approved list](#rated-games-against-approved-opponents). At any other rated
+  table, at an Arena table, while watching someone else's game, or when it
+  can't tell, the badge says why it is off and offers no way to switch on.
 - **Replays: analysis only.** In a BGA replay you can switch it on to see the
   engine's move for each position. It never clicks there.
 - **Nothing hidden.** The badge is on the page the whole time it runs, and
@@ -49,7 +53,33 @@ strangers. Any risk to your BGA account is yours.
 Auto has two locks. First tick **Let me pick Auto at a table** in the
 extension's options (it is off when you install). Then, at each table, pick
 **Auto** on the badge after switching it on. **Stop** goes back to suggest,
-and so does any doubt about the board or a click that didn't register.
+and so does any doubt about the board or a click that didn't register. Auto
+is for Training tables only: at a rated table the **Auto** button stays
+greyed out, even against an approved opponent.
+
+## Rated games against approved opponents
+
+Out of the box the helper stays off in every rated game. To use it in rated
+games against someone who knows about it, such as a family member who plays
+rated games with you, list their BGA usernames in the extension's options:
+
+1. Open the options (click the extension's icon, or **Details > Extension
+   options** in `chrome://extensions`).
+2. Under **Rated games**, paste each username into **Approved opponents for
+   rated games**, one per line. Add every account they play from. Capital
+   letters and spaces before or after a name don't matter. It saves as you
+   type, and shows how many names are on the list.
+
+At a rated table the badge then reads, for example, "Rated game against
+DadPlays, on your approved list", with **Turn on for this game**. It switches
+on only when every opponent at the table is on the list, and stays off with
+"Off: rated game" against anyone else, or when it can't read the opponent's
+name. There it suggests, or confirms with **Play it**; it never auto-plays.
+Taking a name off the list during a game switches the helper off at once.
+
+The list is kept in Chrome's synced storage, like the other settings. Empty
+(the default) means the helper behaves exactly as before: off in every rated
+game.
 
 ## What it reads
 
@@ -58,6 +88,8 @@ From the BGA page, and nothing else:
 - the board: the squares and the disc colours in them, and the last move's
   mark;
 - the table's options: board size, opening rule, game speed and game mode;
+- the players' usernames, to check a rated game's opponent against your
+  approved list;
 - the game's state (whose turn, and whether it's the swap or pie decision)
   and your own clock.
 
@@ -124,7 +156,9 @@ version is on that card.
 ## First game
 
 1. Make a **Training mode** table for Connect Four on BGA and invite the
-   people you're playing, who know about the helper.
+   people you're playing, who know about the helper. For a rated game, first
+   put your opponent's username on the
+   [approved list](#rated-games-against-approved-opponents).
 2. Once the game starts, the badge appears at the top right. Click **Turn on
    for this game**.
 3. On your turn the badge shows the move and the square is outlined in blue,
@@ -155,7 +189,8 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
 - CI builds the extension, runs the unit tests (including a recorded BGA
   replay read back move for move and checked with the engine), then loads the
   extension into Chromium against a mock BGA table: suggest never plays,
-  rated tables stay off, auto-play needs both locks and wins whole games,
+  rated tables stay off unless the opponent is on the approved list (and
+  then never auto-play), auto-play needs both locks and wins whole games,
   swap and pie decisions under both ways BGA can recolour, and a misread
   board stops auto-play. CI never touches the real BGA.
 

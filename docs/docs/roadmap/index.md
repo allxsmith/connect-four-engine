@@ -79,9 +79,10 @@ A Chrome extension reads the board and the clock from the BGA page and shows
 the engine's move, and can play it when you switch auto-play on
 ([issue #20](https://github.com/allxsmith/connect-four-engine/issues/20)). BGA's
 terms of use forbid automated play and an account that uses a bot can be
-closed, so it only switches on at unrated (Training mode) tables, by hand for
-each game, and is meant for friendly games with players who know it is an
-engine. See [the extension's page](../getting-started/bga-extension.md). Next:
+closed, so it only switches on at unrated (Training mode) tables, or at rated
+tables against opponents you list in its options (suggest and confirm only),
+by hand for each game, and is meant for friendly games with players who know
+it is an engine. See [the extension's page](../getting-started/bga-extension.md). Next:
 checking it at a live friendly table, then any fixes that turns up.
 
 ## This site

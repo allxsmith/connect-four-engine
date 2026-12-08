@@ -135,6 +135,57 @@ test('rated, Arena and spectated tables stay off, with no way to switch on', asy
   }
 });
 
+test('rated tables switch on only against approved opponents, and never auto-play', async () => {
+  // Someone else on the list: still off.
+  await setOptions({ approvedOpponents: 'SomeoneElse', allowAuto: true });
+  let page = await table({
+    size: '6x7',
+    rule: 'none',
+    mode: 'Normal',
+    opponent: 'DadPlays',
+  });
+  await flag(page).filter({ hasText: 'OFF' }).waitFor();
+  assert.equal(await button(page, 'on').count(), 0);
+  assert.match(await badge(page).textContent(), /Off: rated game/);
+  await page.close();
+
+  // On the list (any case): can be switched on, suggests, no auto.
+  await setOptions({
+    approvedOpponents: 'someoneelse\n  dadplays ',
+    allowAuto: true,
+    startMode: 'suggest',
+  });
+  page = await table({
+    size: '6x7',
+    rule: 'none',
+    mode: 'Normal',
+    opponent: 'DadPlays',
+  });
+  assert.match(await badge(page).textContent(), /Rated game against DadPlays/);
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  await page
+    .locator('#c4bga-badge [data-c4bga="move"]')
+    .filter({ hasText: /^Column \d+$/ })
+    .waitFor({ timeout: 30_000 });
+  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  await page.waitForTimeout(2000);
+  assert.equal(await discCount(page), 0, 'suggest mode must not play');
+  // Confirm mode's "Play it" works there.
+  await button(page, 'mode-confirm').click();
+  await button(page, 'play').click();
+  await page.waitForFunction(
+    () => document.querySelectorAll('#board .disc').length >= 2
+  );
+
+  // Taking the name off the list switches it off mid-game.
+  await setOptions({ approvedOpponents: '' });
+  await flag(page).filter({ hasText: 'OFF' }).waitFor();
+  assert.equal(await button(page, 'on').count(), 0);
+  await page.close();
+  await setOptions({ allowAuto: false });
+});
+
 test('suggest mode shows the move and never plays it', async () => {
   await setOptions({ allowAuto: false, startMode: 'suggest' });
   const page = await table({ size: '6x7', rule: 'none', mode: 'Training' });
