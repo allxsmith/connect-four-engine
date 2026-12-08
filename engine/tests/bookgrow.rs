@@ -124,3 +124,15 @@ fn won_positions_are_not_expanded() {
     let b = Board::from_moves(geo, &[3, 3, 4, 4, 5, 5]).unwrap();
     assert!(book_children(&b).is_empty());
 }
+
+#[test]
+fn grows_with_the_network_by_default() {
+    use c4engine::search::EvalKind;
+    let geo = Geometry::new(9, 9).unwrap();
+    let net = cfg(geo, 0);
+    assert!(matches!(net.eval, EvalKind::Net));
+    let mut classic = cfg(geo, 0);
+    classic.eval = EvalKind::Classic;
+    // The two evaluations score the opening positions differently.
+    assert_ne!(grown_with(&net).to_bytes(), grown_with(&classic).to_bytes());
+}

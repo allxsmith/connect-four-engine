@@ -35,7 +35,7 @@ USAGE:
                 [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
                 [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
                 [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
-                [--share-hash on|off]
+                [--share-hash on|off] [--eval net|classic|PATH]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
@@ -1034,9 +1034,16 @@ fn cmd_book_grow(args: &Args) -> Result<(), String> {
         "off" => false,
         other => return Err(format!("--share-hash takes on or off, not '{other}'")),
     };
+    if let Some(spec) = args.get("eval") {
+        cfg.eval = c4engine::search::EvalKind::parse(spec)?;
+    }
     eprintln!(
-        "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, state {state_path}",
-        cfg.depth, cfg.budget, cfg.batch, cfg.threads
+        "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, eval {}, state {state_path}",
+        cfg.depth,
+        cfg.budget,
+        cfg.batch,
+        cfg.threads,
+        args.get("eval").unwrap_or("net")
     );
     // Positions a stopped build was expanding, saved next to the state so
     // it resumes exactly where it was.
