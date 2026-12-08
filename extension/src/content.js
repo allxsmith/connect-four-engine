@@ -16,12 +16,16 @@
 //   red AUTO-PLAY ON badge and a Stop button the whole time.
 // - The badge is always on the page while it runs: nothing is hidden, and
 //   there is no fake human timing.
+// - Once a game is over (BGA's end of game, or a four or a full board on
+//   the page), any game, rated or not, can be reviewed: the engine goes
+//   through the moves and marks the mistakes. Never while a game is on.
 (function () {
   'use strict';
   if (window.__c4bgaContent) return;
   window.__c4bgaContent = true;
 
   const C = globalThis.C4BGA;
+  const CR = globalThis.C4Review;
   const DEFAULTS = {
     allowAuto: false,
     startMode: 'suggest',
@@ -29,6 +33,7 @@
     ruleOverride: '',
     keepLogs: true,
     approvedOpponents: '',
+    reviewSeconds: 0.5,
   };
   const PLAY_STATES = new Set(['playerTurn', 'playerTurnOrSwap']);
   const LOG_KEY = 'c4bgaLogs';
@@ -189,6 +194,7 @@
       return;
     }
     if (!table || table.id !== s.tableId) newTable(s);
+    observe(s);
     const g = gate(s);
     table.gate = g;
     if (!g.ok && table.on) {
@@ -201,6 +207,12 @@
       logEvent({ off: true, why: g.label });
     }
     if (g.rated && table.mode === 'auto') table.mode = 'suggest';
+    if (table.review) {
+      // The review has the badge; the game is over.
+      clearMarks();
+      render();
+      return;
+    }
     if (!g.ok || !table.on) {
       clearMarks();
       render();
@@ -211,13 +223,8 @@
       return fail(
         "Can't read the opening rule. Set it in the extension's options."
       );
-    const pos = C.position({
-      squares: readSquares(),
-      stateName: s.stateName,
-      rule,
-      sizeLabel: s.size && s.size.label,
-      hint: { colors: Object.values(s.players).map((p) => p.color) },
-    });
+    const pos = table.seen;
+    if (!pos) return;
     if (pos.error) return fail(`Board misread: ${pos.error}`);
     problem = null;
     table.pos = pos;
@@ -279,6 +286,28 @@
     render();
   }
 
+  /**
+   * Read the board on every update, on or off: it only reads. The moves
+   * are followed one disc at a time (table.track) so a review after the
+   * game knows the order they were played in.
+   */
+  function observe(s) {
+    const rule = ruleOf(s);
+    if (!rule) {
+      table.seen = null;
+      return;
+    }
+    const pos = C.position({
+      squares: readSquares(),
+      stateName: s.stateName,
+      rule,
+      sizeLabel: s.size && s.size.label,
+      hint: { colors: Object.values(s.players).map((p) => p.color) },
+    });
+    table.seen = pos;
+    if (!pos.error) CR.trackStep(table.track, pos, s.stateName);
+  }
+
   function fail(text) {
     if (!problem || problem.text !== text)
       problem = { text, since: Date.now() };
@@ -301,6 +330,9 @@
       pos: null,
       log: null,
       finished: false,
+      seen: null,
+      track: CR.newTrack(),
+      review: null,
     };
     request = null;
     suggestion = null;
@@ -456,6 +488,408 @@
     return `Column ${sug.column}`;
   }
 
+  // ---------- the review ----------
+
+  /** Whether the game on the page is over, so it can be reviewed. */
+  function reviewAvailable() {
+    const p = table && table.seen;
+    return !!(snap && p && !p.error && CR.gameOver(p, snap.stateName));
+  }
+
+  /** Lines of BGA's game log panel, newest first. */
+  function readLogLines() {
+    const out = [];
+    for (const e of document.querySelectorAll('#logs .log, #logs .roundedbox'))
+      out.push(String(e.textContent || ''));
+    return out;
+  }
+
+  /** The BGA colour of a side's discs ('R' moved first): a safe hex. */
+  function sideHex(pos, side) {
+    const hex = side === 'R' ? pos.first : pos.second;
+    if (/^[0-9a-f]{6}$/i.test(String(hex || ''))) return hex.toLowerCase();
+    return side === 'R' ? 'ff0000' : 'ffff00';
+  }
+
+  function colorWord(hex) {
+    if (hex === 'ff0000') return 'Red';
+    if (hex === 'ffff00') return 'Yellow';
+    return `#${hex}`;
+  }
+
+  /** "Yellow (DadPlays)": a side by its discs' colour and its player. */
+  function sideLabel(rv, side) {
+    const hex = sideHex(rv.pos, side);
+    const player = Object.values(rv.players || {}).find(
+      (p) => String(p.color || '').toLowerCase() === hex
+    );
+    const name = player && String(player.name || '').trim();
+    return name ? `${colorWord(hex)} (${name})` : colorWord(hex);
+  }
+
+  /** Your side at this table, if you played: 'R', 'Y' or null. */
+  function mySide(s, pos) {
+    const me = s.playerId && s.players[s.playerId];
+    const hex = me && String(me.color || '').toLowerCase();
+    if (!hex) return null;
+    if (hex === sideHex(pos, 'R')) return 'R';
+    if (hex === sideHex(pos, 'Y')) return 'Y';
+    return null;
+  }
+
+  async function startReview() {
+    const s = snap;
+    const pos = table.seen;
+    // Only a finished game: BGA's end of game, a four or a full board.
+    if (!reviewAvailable()) return;
+    const t = table;
+    const candidates = [];
+    if (s.log && Array.isArray(s.log.drops) && s.log.drops.length) {
+      candidates.push({
+        source: 'the game log',
+        drops: s.log.drops,
+        swapped: s.log.swapped,
+      });
+      // In case BGA counts columns from 0 there.
+      candidates.push({
+        source: 'the game log',
+        drops: s.log.drops.map((x) => x + 1),
+        swapped: s.log.swapped,
+      });
+    }
+    if (t.track.ok)
+      candidates.push({
+        source: 'watching the game',
+        drops: t.track.drops,
+        swapped: t.track.swapped,
+      });
+    const text = CR.movesFromLogText(readLogLines());
+    if (text) candidates.push({ source: 'the game log', ...text });
+    const moves = CR.pickMoves(pos, candidates);
+    // What the watched game saw of the switch decision beats the log's
+    // reading of it, when both have the same moves.
+    if (
+      t.track.ok &&
+      t.track.swapped != null &&
+      t.track.drops.join(',') === moves.drops.join(',')
+    )
+      moves.swapped = t.track.swapped;
+    const game = {
+      size: pos.size,
+      rows: pos.rows,
+      cols: pos.cols,
+      rule: pos.rule,
+      drops: moves.drops,
+      swapped: moves.swapped,
+    };
+    const players = withNames(s.players);
+    t.review = {
+      status: 'running',
+      phase: '',
+      done: 0,
+      total: 0,
+      cancel: false,
+      game,
+      moves,
+      pos,
+      players,
+    };
+    clearMarks();
+    render();
+    const ms = Math.round(
+      Math.min(10, Math.max(0.1, Number(settings.reviewSeconds) || 0.5)) * 1000
+    );
+    try {
+      await engine('new');
+      engineTable = null;
+      const result = await CR.reviewGame(
+        game,
+        (drops) => engine(`analyse ${game.size} ${ms} ${drops.join(' ')}`),
+        (p) => {
+          if (table !== t || !t.review) return;
+          Object.assign(t.review, p);
+          render();
+        },
+        () => table !== t || !t.review || t.review.cancel
+      );
+      if (table !== t || !t.review) return;
+      const side = mySide(s, pos) || 'R';
+      t.review = {
+        status: 'done',
+        result,
+        game,
+        moves,
+        pos,
+        players,
+        as: side,
+        mine: mySide(s, pos),
+        index: firstStop(result.moves, side),
+      };
+      logEvent({
+        review: {
+          source: moves.source,
+          exact: moves.exact,
+          R: result.summary.R,
+          Y: result.summary.Y,
+        },
+      });
+    } catch (err) {
+      if (table !== t) return;
+      t.review = err.cancelled
+        ? null
+        : { status: 'error', text: `Review failed: ${err.message}` };
+    }
+    update();
+  }
+
+  /** Moves shown for a side: its own, and those nobody can be sure of. */
+  function sideMoves(moves, side) {
+    return moves
+      .map((m, i) => ({ m, i }))
+      .filter(({ m }) => m.color === side || m.color == null);
+  }
+
+  /** Where to start: the side's first mistake, else its first move. */
+  function firstStop(moves, side) {
+    const list = sideMoves(moves, side);
+    const bad = list.find(({ m }) => CR.isMistake(m));
+    return (bad || list[0] || { i: 0 }).i;
+  }
+
+  function reviewStep(dir, mistakesOnly) {
+    const rv = table.review;
+    const list = sideMoves(rv.result.moves, rv.as);
+    const at = list.findIndex(({ i }) => i === rv.index);
+    for (let k = at + dir; k >= 0 && k < list.length; k += dir) {
+      if (!mistakesOnly || CR.isMistake(list[k].m)) {
+        rv.index = list[k].i;
+        break;
+      }
+    }
+    render();
+  }
+
+  function reviewSide(side) {
+    const rv = table.review;
+    rv.as = side;
+    rv.index = firstStop(rv.result.moves, side);
+    render();
+  }
+
+  function closeReview() {
+    table.review = null;
+    update();
+  }
+
+  /** The board before a move, with the move played and the better one. */
+  function miniBoard(rv, m) {
+    const { rows, cols } = rv.game;
+    const board = CR.replay(rows, cols, m.drops);
+    const cells = board ? board.cells : Array.from({ length: cols }, () => []);
+    const hex = { R: sideHex(rv.pos, 'R'), Y: sideHex(rv.pos, 'Y') };
+    const mover = m.ply % 2 === 0 ? 'R' : 'Y';
+    const marks = new Map();
+    const land = (col) =>
+      typeof col === 'number' && cells[col - 1] && cells[col - 1].length < rows
+        ? `${col - 1},${cells[col - 1].length}`
+        : null;
+    if (m.kind !== 'decision') {
+      const played = land(m.played);
+      if (played) marks.set(played, 'played');
+      const best = m.best !== m.played ? land(m.best) : null;
+      if (best && m.grade) marks.set(best, 'best');
+    }
+    const size = Math.max(14, Math.min(26, Math.floor(260 / cols)));
+    const grid = el('div', {
+      class: 'c4bga-mini',
+      'data-c4bga': 'mini',
+      style: `grid-template-columns: repeat(${cols}, ${size}px)`,
+      'aria-label': 'The board before this move',
+    });
+    for (let h = rows - 1; h >= 0; h--) {
+      for (let c = 0; c < cols; c++) {
+        const v = cells[c][h];
+        const mark = marks.get(`${c},${h}`);
+        const cell = el('div', {
+          class: `c4bga-cell${mark ? ` c4bga-cell-${mark}` : ''}${
+            mark === 'played' && m.grade ? ` c4bga-grade-${m.grade}` : ''
+          }`,
+          style: `width:${size}px;height:${size}px`,
+        });
+        const color = v || (mark === 'played' ? mover : null);
+        if (color) {
+          cell.append(
+            el('div', {
+              class: 'c4bga-dot',
+              style: `background:#${hex[color]}`,
+            })
+          );
+        }
+        grid.append(cell);
+      }
+    }
+    return grid;
+  }
+
+  function reviewParts() {
+    const rv = table.review;
+    const parts = [titleRow('REVIEW')];
+    if (rv.status === 'running') {
+      parts.push(
+        el(
+          'div',
+          { class: 'c4bga-move', 'data-c4bga': 'move' },
+          'Reviewing the game…'
+        )
+      );
+      const phase = rv.phase === 'positions' ? 'Positions' : 'Better moves';
+      parts.push(
+        el(
+          'div',
+          { class: 'c4bga-detail', 'data-c4bga': 'detail' },
+          rv.total ? `${phase}: ${rv.done} of ${rv.total}` : 'Starting…'
+        )
+      );
+      parts.push(
+        buttons([
+          el(
+            'button',
+            {
+              type: 'button',
+              'data-c4bga': 'review-cancel',
+              onclick: () => {
+                rv.cancel = true;
+              },
+            },
+            'Cancel'
+          ),
+        ])
+      );
+      return parts;
+    }
+    if (rv.status === 'error') {
+      parts.push(el('div', { class: 'c4bga-detail' }, rv.text));
+      parts.push(buttons([closeButton()]));
+      return parts;
+    }
+    const { result } = rv;
+    parts.push(
+      buttons(
+        ['R', 'Y'].map((side) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              'data-c4bga': `review-side-${side}`,
+              'aria-pressed': String(rv.as === side),
+              onclick: () => reviewSide(side),
+            },
+            `${sideLabel(rv, side)}${rv.mine === side ? ': you' : ''}`
+          )
+        )
+      )
+    );
+    const sum = result.summary[rv.as];
+    parts.push(
+      el(
+        'div',
+        { class: 'c4bga-detail', 'data-c4bga': 'summary' },
+        `${CR.summaryText(sum)} · ${sum.best} of ${sum.judged} moves were the engine's`
+      )
+    );
+    if (!rv.moves.exact) {
+      parts.push(
+        el(
+          'div',
+          { class: 'c4bga-detail c4bga-warn', 'data-c4bga': 'order' },
+          'The order of the moves was worked out from the board, and may not be the order they were played in. Review a game you had open in this tab, or its replay, for the real order.'
+        )
+      );
+    }
+    const m = result.moves[rv.index];
+    if (m) {
+      parts.push(miniBoard(rv, m));
+      const words = CR.explain(m);
+      const who = m.color ? sideLabel(rv, m.color) : 'First player';
+      parts.push(
+        el(
+          'div',
+          { class: 'c4bga-detail' },
+          `Move ${m.n} of ${result.moves.length} · ${who}`
+        )
+      );
+      parts.push(
+        el(
+          'div',
+          {
+            class: `c4bga-move c4bga-verdict${m.grade ? ` c4bga-grade-${m.grade}` : ''}`,
+            'data-c4bga': 'verdict',
+          },
+          words.headline
+        )
+      );
+      parts.push(
+        el('div', { class: 'c4bga-detail', 'data-c4bga': 'why' }, words.detail)
+      );
+    }
+    const list = sideMoves(result.moves, rv.as);
+    const at = list.findIndex(({ i }) => i === rv.index);
+    const hasNextMistake = list.slice(at + 1).some(({ m }) => CR.isMistake(m));
+    parts.push(
+      buttons([
+        el(
+          'button',
+          {
+            type: 'button',
+            'data-c4bga': 'review-prev',
+            disabled: at <= 0,
+            onclick: () => reviewStep(-1, false),
+          },
+          'Prev'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            'data-c4bga': 'review-next',
+            disabled: at >= list.length - 1,
+            onclick: () => reviewStep(1, false),
+          },
+          'Next'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            'data-c4bga': 'review-next-mistake',
+            disabled: !hasNextMistake,
+            onclick: () => reviewStep(1, true),
+          },
+          'Next mistake'
+        ),
+        closeButton(),
+      ])
+    );
+    return parts;
+  }
+
+  function closeButton() {
+    return el(
+      'button',
+      { type: 'button', 'data-c4bga': 'review-close', onclick: closeReview },
+      'Close'
+    );
+  }
+
+  function titleRow(flag) {
+    const row = el('div', { class: 'c4bga-title' });
+    row.append(
+      el('span', {}, 'Connect Four engine helper'),
+      el('span', { class: 'c4bga-flag' }, flag)
+    );
+    return row;
+  }
+
   // ---------- the badge ----------
 
   function removeBadge() {
@@ -488,7 +922,42 @@
     const g = table.gate;
     const on = g.ok && table.on;
     const auto = on && table.mode === 'auto';
-    badge.className = on ? (auto ? 'c4bga-auto' : '') : 'c4bga-off';
+    badge.className = table.review
+      ? 'c4bga-review'
+      : on
+        ? auto
+          ? 'c4bga-auto'
+          : ''
+        : 'c4bga-off';
+    const parts = table.review ? reviewParts() : badgeParts(g, on, auto);
+    if (!table.review && reviewAvailable()) {
+      parts.push(
+        buttons([
+          el(
+            'button',
+            {
+              type: 'button',
+              'data-c4bga': 'review',
+              onclick: () => startReview(),
+            },
+            'Review this game'
+          ),
+        ])
+      );
+    }
+    // Rebuild only on a change, so a button isn't swapped out under a click.
+    const next = document.createElement('div');
+    next.append(...parts);
+    const cls = badge.className;
+    if (badge.dataset.html === next.innerHTML && badge.dataset.cls === cls)
+      return;
+    badge.dataset.html = next.innerHTML;
+    badge.dataset.cls = cls;
+    badge.replaceChildren(...next.childNodes);
+  }
+
+  /** The helper's own lines and buttons (not reviewing). */
+  function badgeParts(g, on, auto) {
     const parts = [];
     const flag = !g.ok
       ? 'OFF'
@@ -499,11 +968,7 @@
           : table.mode === 'confirm'
             ? 'CONFIRM'
             : 'SUGGEST';
-    parts.push(el('div', { class: 'c4bga-title' }));
-    parts[0].append(
-      el('span', {}, 'Connect Four engine helper'),
-      el('span', { class: 'c4bga-flag' }, flag)
-    );
+    parts.push(titleRow(flag));
 
     if (!g.ok) {
       parts.push(el('div', { class: 'c4bga-detail' }, g.label));
@@ -607,15 +1072,7 @@
       );
       parts.push(buttons(row));
     }
-    // Rebuild only on a change, so a button isn't swapped out under a click.
-    const next = document.createElement('div');
-    next.append(...parts);
-    const cls = badge.className;
-    if (badge.dataset.html === next.innerHTML && badge.dataset.cls === cls)
-      return;
-    badge.dataset.html = next.innerHTML;
-    badge.dataset.cls = cls;
-    badge.replaceChildren(...next.childNodes);
+    return parts;
   }
 
   /** The suggestion for the position on the board now, if there is one. */

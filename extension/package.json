@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:copy": "node scripts/build.mjs --no-wasm",
-    "test": "node --test test/bga.test.mjs",
+    "test": "node --test test/bga.test.mjs test/review.test.mjs",
     "test:e2e": "node --test test/e2e.test.mjs"
   },
   "devDependencies": {

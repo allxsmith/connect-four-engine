@@ -97,3 +97,72 @@
 .c4bga-column {
   box-shadow: inset 0 0 0 999px rgba(47, 111, 219, 0.08) !important;
 }
+
+/* The post-game review. */
+#c4bga-badge.c4bga-review {
+  width: 300px;
+  border-color: #6b46c1;
+}
+#c4bga-badge.c4bga-review .c4bga-flag {
+  background: #ede4ff;
+  color: #6b46c1;
+}
+#c4bga-badge .c4bga-warn {
+  color: #8d2b0b;
+}
+#c4bga-badge .c4bga-mini {
+  display: grid;
+  gap: 1px;
+  margin: 8px 0 4px;
+  padding: 3px;
+  background: #1f4fa3;
+  border-radius: 6px;
+  width: max-content;
+}
+#c4bga-badge .c4bga-cell {
+  background: #fff;
+  border-radius: 50%;
+  display: flex;
+  box-sizing: border-box;
+}
+#c4bga-badge .c4bga-dot {
+  flex: 1;
+  border-radius: 50%;
+}
+#c4bga-badge .c4bga-cell-played {
+  outline: 3px solid #102a43;
+  outline-offset: -1px;
+}
+#c4bga-badge .c4bga-cell-played .c4bga-dot {
+  opacity: 0.85;
+}
+#c4bga-badge .c4bga-cell-best {
+  background: #cfe0ff;
+  outline: 3px dashed #2f6fdb;
+  outline-offset: -1px;
+}
+#c4bga-badge .c4bga-verdict {
+  font-size: 14px;
+}
+#c4bga-badge .c4bga-grade-best,
+#c4bga-badge .c4bga-grade-good {
+  color: #1f7a3a;
+}
+#c4bga-badge .c4bga-grade-inaccuracy {
+  color: #9a6700;
+}
+#c4bga-badge .c4bga-grade-mistake {
+  color: #c25e00;
+}
+#c4bga-badge .c4bga-grade-blunder {
+  color: #c81e1e;
+}
+#c4bga-badge .c4bga-cell.c4bga-grade-inaccuracy {
+  outline-color: #d4a72c;
+}
+#c4bga-badge .c4bga-cell.c4bga-grade-mistake {
+  outline-color: #e07000;
+}
+#c4bga-badge .c4bga-cell.c4bga-grade-blunder {
+  outline-color: #c81e1e;
+}
