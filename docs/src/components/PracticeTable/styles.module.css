@@ -1,0 +1,272 @@
+.practice {
+  margin: 1.5rem 0 2.5rem;
+}
+
+.helperOn,
+.helperOff {
+  padding: 0.6rem 0.9rem;
+  border-left: 4px solid var(--ifm-color-success);
+  border-radius: var(--ifm-global-radius);
+  background: var(--ifm-color-emphasis-100);
+  font-size: 0.92rem;
+}
+
+.helperOff {
+  border-left-color: var(--ifm-color-emphasis-500);
+}
+
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.settings select,
+.settings input:not([type='checkbox']) {
+  min-width: 10rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: var(--ifm-global-radius);
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-font-color-base);
+  font: inherit;
+  font-family: var(--ifm-font-family-base);
+  font-weight: 400;
+  font-size: 0.95rem;
+}
+
+.settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  padding-bottom: 0.45rem;
+}
+
+.more {
+  flex-basis: 100%;
+  font-size: 0.9rem;
+}
+
+.more summary {
+  cursor: pointer;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+}
+
+.more label {
+  margin-top: 0.5rem;
+  max-width: 18rem;
+}
+
+.more p {
+  margin: 0.4rem 0 0;
+  color: var(--ifm-color-emphasis-700);
+}
+
+.modeNote {
+  font-size: 0.92rem;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.status {
+  margin: 0;
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.error {
+  color: var(--ifm-color-danger-darker);
+}
+
+.moves {
+  margin-top: 1rem;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: var(--ifm-color-emphasis-700);
+}
+
+/* The table: plain DOM from ./table.js, with BGA-shaped ids and classes, so
+   these rules reach it through :global. The look is this site's own. */
+.host {
+  --c4p-cell: min(44px, calc((100vw - 3rem) / var(--c4p-cols, 7)));
+}
+
+.host :global(.c4p-table) {
+  width: max-content;
+  max-width: 100%;
+}
+
+.host :global(.c4p-title) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 2.6rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: var(--ifm-global-radius);
+  background: var(--ifm-color-emphasis-100);
+  font-family: var(--c4-font-display);
+  font-weight: 600;
+}
+
+.host :global(.c4p-actions) {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.host :global(.c4p-button) {
+  padding: 0.25rem 0.8rem;
+  border-radius: 999px;
+  background: var(--ifm-color-primary);
+  color: #fff;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.host :global(.c4p-button:hover) {
+  background: var(--ifm-color-primary-darker);
+  color: #fff;
+}
+
+.host :global(.c4p-players) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.6rem 0;
+}
+
+.host :global(.c4p-player) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+.host :global(.c4p-player.c4p-active) {
+  border-color: var(--ifm-color-primary);
+}
+
+.host :global(.c4p-dot) {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--c4p-dot);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.host :global(.c4p-name) {
+  font-weight: 600;
+}
+
+.host :global(.c4p-role) {
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.85rem;
+}
+
+.host :global(.c4p-clock) {
+  font-family: var(--ifm-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.host :global(.c4p-board) {
+  display: grid;
+  grid-template-columns: repeat(var(--c4p-cols), var(--c4p-cell));
+  gap: calc(var(--c4p-cell) * 0.08);
+  padding: calc(var(--c4p-cell) * 0.15);
+  border-radius: 14px;
+  background: var(--c4-board);
+  box-shadow: inset 0 -4px 0 var(--c4-board-shade);
+}
+
+.host :global(.c4p-square) {
+  position: relative;
+  display: flex;
+  width: var(--c4p-cell);
+  height: var(--c4p-cell);
+  border-radius: 50%;
+  background: var(--c4-hole);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.25);
+}
+
+.host :global(.c4p-yourturn .c4p-square) {
+  cursor: pointer;
+}
+
+.host :global(.disc) {
+  flex: 1;
+  border-radius: 50%;
+}
+
+.host :global(.disccolor_ff0000) {
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ff8a8c 0,
+    var(--c4-red) 45%,
+    var(--c4-red-deep) 100%
+  );
+}
+
+.host :global(.disccolor_ffff00) {
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffe38a 0,
+    var(--c4-yellow) 45%,
+    var(--c4-yellow-deep) 100%
+  );
+}
+
+.host :global(.lastMove)::after {
+  content: '';
+  position: absolute;
+  inset: 38%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.host :global(.c4p-win) {
+  outline: 3px solid var(--c4-win, #10b981);
+  outline-offset: -3px;
+}
+
+.host :global(.c4p-drop) {
+  animation: c4p-fall 0.18s ease-in;
+}
+
+@keyframes c4p-fall {
+  from {
+    transform: translateY(-120%);
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host :global(.c4p-drop) {
+    animation: none;
+  }
+}

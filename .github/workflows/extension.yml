@@ -4,12 +4,15 @@ name: Extension
 # tests for reading the page, the engine's answers in WebAssembly, then the
 # built extension in Chromium against a mock BGA table. CI never touches the
 # real boardgamearena.com: the browser tests route every BGA address to
-# extension/test/mock-table.html and block everything else.
+# extension/test/mock-table.html and block everything else. The practice
+# board's tests (extension/test/practice.test.mjs) load the docs site's
+# practice table (docs/src/components/PracticeTable/table.js) the same way.
 on:
   push:
     branches: [main]
     paths:
       - 'extension/**'
+      - 'docs/src/components/PracticeTable/**'
       - 'engine/src/**'
       - 'engine/book/**'
       - 'engine/Cargo.toml'
@@ -22,6 +25,7 @@ on:
   pull_request:
     paths:
       - 'extension/**'
+      - 'docs/src/components/PracticeTable/**'
       - 'engine/src/**'
       - 'engine/book/**'
       - 'engine/Cargo.toml'
