@@ -42,7 +42,28 @@ gains little.
 | `wide`    | The opponent's three best replies, picked with a short search, each deepened in turn one ply at a time, so whichever of them is played was searched with a full window.            |
 | `off`     | Nothing.                                                                                                                                                                           |
 
-PONDER_RESULTS
+## How much it gains
+
+Matches of 400 games (200 openings, each played with the seats exchanged) on
+9x9 with the swap rule at 0.1 s a move, unless the row says otherwise, with
+the same engine on both sides, one
+pondering and one not. Each pondering engine had a core of its own to think
+on, as it would on a computer playing on BGA. Elo with its 95% margin:
+
+| Pondering side                  | Against      | Score | Elo      |
+| ------------------------------- | ------------ | ----- | -------- |
+| `on`                            | no pondering | 53.5% | +24 ± 34 |
+| `predict`                       | no pondering | 56.9% | +48 ± 34 |
+| `wide`                          | no pondering | 53.1% | +22 ± 34 |
+| `predict`                       | `on`         | 49.0% | −7 ± 34  |
+| `on`, 10x10                     | no pondering | 56.8% | +47 ± 34 |
+| `on`, clock 6+0.1 s (200 games) | no pondering | 56.2% | +44 ± 49 |
+
+Pondering with the default `on` is worth about +25 to +45 Elo. All three
+ways gain, and none clearly beats the others: `predict` against `on`
+directly is level. `on` is the default because it never wastes the
+opponent's time on a wrong guess, and it is the simplest to run in the
+browser.
 
 ## When it runs
 

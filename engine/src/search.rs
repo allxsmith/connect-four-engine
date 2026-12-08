@@ -41,7 +41,9 @@ pub enum PonderMode {
 }
 
 /// With [`PonderMode::Wide`]: the depth the replies are ranked at, and how
-/// many of them are searched further.
+/// many of them are searched further. (The browser's slices search the
+/// opponent's position as [`PonderMode::On`] does.)
+#[cfg(not(target_arch = "wasm32"))]
 const WIDE_RANK_DEPTH: u32 = 6;
 pub const WIDE_REPLIES: usize = 3;
 
@@ -85,11 +87,16 @@ pub struct PonderStats {
     pub misses: u64,
 }
 
+/// What a ponder thread hands back: its engine (to reuse next time), what
+/// its search found, and the positions it searched with a full window.
+#[cfg(not(target_arch = "wasm32"))]
+type PonderResult = (Box<Engine>, SearchInfo, Vec<u64>);
+
 /// A ponder search running on its own thread.
 #[cfg(not(target_arch = "wasm32"))]
 struct PonderJob {
     abort: Arc<AtomicBool>,
-    handle: Option<std::thread::JoinHandle<(Box<Engine>, SearchInfo, Vec<u64>)>>,
+    handle: Option<std::thread::JoinHandle<PonderResult>>,
 }
 
 /// An engine dropped while it ponders tells the ponder thread to stop.
