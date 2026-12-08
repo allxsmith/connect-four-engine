@@ -180,6 +180,42 @@ test('rated practice tables switch on only against approved opponents; Arena sta
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });
 
+// After each move auto-play checks, 5 seconds on, that the move registered.
+// A think on the next move that runs past that check (as on a clock, once
+// out of the book) must not read as a move the table never took.
+test('auto-play keeps going when a think runs past the check that its move registered', async () => {
+  await setOptions({ allowAuto: true, thinkSeconds: 12 });
+  const page = await practice({
+    size: '8x9',
+    rule: 'none',
+    table: 'long-think',
+  });
+  await button(page, 'on').click();
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  // Wait for a move that came more than 5 seconds after the opponent's, and
+  // the opponent's answer to it. Auto-play stopping on the way fails this.
+  const longThink = () => {
+    const t = window.practiceTimes;
+    for (let i = 1; i < t.length - 1; i++)
+      if (t[i] - t[i - 1] > 5200) return true;
+    return false;
+  };
+  await page
+    .waitForFunction(longThink, null, { timeout: 120_000 })
+    .catch(() => {});
+  assert.match(
+    await flag(page).textContent(),
+    /AUTO-PLAY ON/,
+    await badge(page).textContent()
+  );
+  assert.ok(
+    await page.evaluate(longThink),
+    `no think ran past 5 seconds: ${await page.evaluate(() => window.practiceInfo.actions.join(' '))}`
+  );
+  await page.close();
+});
+
 // Auto-play whole games on every size and rule, from both seats, with both
 // ways of showing a colour switch and with the opponent both keeping and
 // swapping: the helper must never misread the table or stop.
