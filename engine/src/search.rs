@@ -314,15 +314,15 @@ impl Default for SearchOptions {
     /// solver at each size's own threshold (issue #26), which only ever
     /// narrows the choice to moves that keep a proven result, aspiration
     /// windows of 50 points, which won on 9x9 and 10x10 once the search used
-    /// the networks, and the smart time manager on a clock
-    /// ([`crate::clock::MoveTimer`]). Killers and two-entry buckets did not
-    /// win their matches and stay off.
+    /// the networks. Killers and two-entry buckets did not win their matches
+    /// and stay off, and so does the smart time manager
+    /// ([`crate::clock::MoveTimer`], `tm=on`): it won before aspiration
+    /// windows but lost about 21 Elo on 9x9 alongside them.
     fn default() -> SearchOptions {
         SearchOptions {
             lmr: true,
             aspiration: 50,
             endgame: ENDGAME_AUTO,
-            time_manager: true,
             ..SearchOptions::classic()
         }
     }

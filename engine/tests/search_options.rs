@@ -71,11 +71,11 @@ fn option_specs_parse() {
     // The default search is classic plus late move reductions, the endgame
     // solver, aspiration windows and the smart time manager.
     assert_eq!(
-        SearchOptions::parse("classic,lmr=on,endgame=auto,aspiration=50,tm=on").unwrap(),
+        SearchOptions::parse("classic,lmr=on,endgame=auto,aspiration=50").unwrap(),
         SearchOptions::default()
     );
     assert_eq!(
-        SearchOptions::parse("default,lmr=off,endgame=off,aspiration=0,tm=off").unwrap(),
+        SearchOptions::parse("default,lmr=off,endgame=off,aspiration=0").unwrap(),
         SearchOptions::classic()
     );
     let custom = SearchOptions::parse("default,lmr-moves=5,aspiration=40,killers=on").unwrap();
