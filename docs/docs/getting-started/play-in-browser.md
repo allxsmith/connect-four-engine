@@ -59,8 +59,11 @@ Board (React)  ── "think 9x9 swap 1000 5 5 4" ──▶  Web Worker
   act, and `clock SIZE RULE SECONDS[+INCREMENT] ACTIONS...` does the same
   within a game clock, through the
   [time manager](../how-it-works/time-manager.md) (the
-  [BGA extension](./bga-extension.md) uses it). Actions are columns from 1, or `swap` and `keep` for the colour
-  decision. The page keeps the game; the engine checks every action.
+  [BGA extension](./bga-extension.md) uses it). `analyse SIZE MS DROPS...`
+  searches the board after those drops, with no book, and gives the best
+  column, the score, a proven result if there is one, and the side to move's
+  chance of winning (the extension's game review uses it). Actions are
+  columns from 1, or `swap` and `keep` for the colour decision. The page keeps the game; the engine checks every action.
 - **A web worker** runs the module, so the page stays responsive while the
   engine searches. The engine and its transposition table live as long as the
   worker, so searches in one game build on each other. Starting a new game or

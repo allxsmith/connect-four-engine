@@ -1,6 +1,6 @@
 ---
 title: Board Game Arena helper (Chrome extension)
-description: A Chrome extension that shows the engine's move on Board Game Arena's Connect Four, for friendly games with people who know. Installing it, what it reads, rated games against approved opponents, suggest, confirm and auto-play, and its limits.
+description: A Chrome extension that shows the engine's move on Board Game Arena's Connect Four, for friendly games with people who know. Installing it, what it reads, rated games against approved opponents, suggest, confirm and auto-play, reviewing a finished game, and its limits.
 ---
 
 The extension in [`extension/`](https://github.com/allxsmith/connect-four-engine/tree/main/extension)
@@ -34,6 +34,9 @@ yours, and a rated game it helped in still counts on both players' ratings.
   can't tell, the badge says why it is off and offers no way to switch on.
 - **Replays: analysis only.** In a BGA replay you can switch it on to see the
   engine's move for each position. It never clicks there.
+- **Reviews only finished games.** **Review this game** shows up once a game
+  is over, never while one is still being played (see
+  [Game review](#game-review)).
 - **Nothing hidden.** The badge is on the page the whole time it runs, and
   in auto-play it turns red and says AUTO-PLAY ON. There is no fake human
   timing: auto-play moves as soon as the engine has answered.
@@ -95,8 +98,12 @@ From the page, and nothing else:
 - the game's state (whose turn, and whether it's the swap or pie decision)
   and your own clock.
 
-It works out the order the discs went in from the board alone, so it doesn't
-matter whether BGA recolours the players or the discs after a switch. Under
+It works out whose disc is whose from the board alone, so it doesn't matter
+whether BGA recolours the players or the discs after a switch. For a
+[game review](#game-review) it also needs the order the discs went in: it
+takes that from BGA's game log on the page, or from the moves it saw while
+the page was open, or from the log panel's text, and checks each against the
+board before using it. Under
 the [swap and pie rules](../variants/opening-rules.mdx) the engine makes the
 decision too: keeping means playing a disc, swapping means BGA's swap button.
 
@@ -166,6 +173,47 @@ version is on that card.
 3. On your turn the badge shows the move and the square is outlined in blue,
    with the engine's evaluation and depth underneath.
 
+## Game review
+
+When a game ends, rated or not, won, lost or drawn, the badge offers
+**Review this game**. It also shows on a BGA replay of a finished game, even
+with the helper switched off, and never while a game is still being played.
+
+1. Press **Review this game**. The engine looks at every position, from the
+   end back to the start, then at the better move wherever one was missed.
+   The badge counts the positions as it goes; **Cancel** stops it.
+2. The badge then shows how your side played: how many moves were best, good,
+   inaccuracies, mistakes and blunders. Switch to the other player with the
+   buttons at the top.
+3. Step through with **Previous** and **Next**, or jump to the next slip with
+   **Next mistake**. Each move shows a small board of the position before it,
+   with the disc that was played coloured by its grade and the engine's move
+   ringed, and a line on what it cost.
+
+A move is graded by how much it lowers your chance of winning compared with
+the engine's best move, with both moves searched the same way:
+
+| Grade      | Chance lost                                                                             |
+| ---------- | --------------------------------------------------------------------------------------- |
+| Best       | It is the engine's move, or as good                                                     |
+| Good       | Under 5%                                                                                |
+| Inaccuracy | 5% to 10%                                                                               |
+| Mistake    | 10% to 20%                                                                              |
+| Blunder    | 20% or more, or a proven win thrown into a draw or a loss, or a proven draw into a loss |
+
+A move in a position that was already lost whatever you played is not counted
+against you. Under the swap and pie rules the discs the first player places
+for the opening aren't graded, and the decision to switch or keep is graded
+for whoever made it. If the extension couldn't tell whether the colours were
+switched, it shows the decision without a grade.
+
+The review thinks for half a second per position unless you change
+**Seconds per position** under **Game review** in the options: a 6x7 game
+takes about 20 seconds, a long 10x10 game a minute or two. If it can't find
+the order the moves were played in, it reviews one order that reaches the
+final board and says so, so take the grades of that game with a pinch of
+salt.
+
 ## Practice without an opponent
 
 When nobody is online, use the [practice board](./practice-board.md): a table
@@ -192,18 +240,21 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
 - `src/page.js` runs in the page's own JavaScript world and only reads BGA's
   game object (state, players, table options). `src/content.js` reads the
   board, draws the badge and does the clicking. `src/bga.js` has the logic
-  that turns what the page shows into the engine's notation, with no DOM, so
-  it's unit tested on its own.
+  that turns what the page shows into the engine's notation, and
+  `src/review.js` finds the move order and grades a finished game. Neither
+  touches the DOM, so both are unit tested on their own.
 - The engine is the WebAssembly module from `web/`, the same one as the
   play page. Its `clock SIZE RULE SECONDS[+INCREMENT] ACTIONS...` command
-  thinks within a game clock.
+  thinks within a game clock, and `analyse SIZE MS DROPS...` scores a
+  position for the review.
 - CI builds the extension, runs the unit tests (including a recorded BGA
   replay read back move for move and checked with the engine), then loads the
   extension into Chromium against a mock BGA table: suggest never plays,
   rated tables stay off unless the opponent is on the approved list (and
   then never auto-play), auto-play needs both locks and wins whole games,
-  swap and pie decisions under both ways BGA can recolour, and a misread
-  board stops auto-play. Then it does the same on the
+  swap and pie decisions under both ways BGA can recolour, a misread board
+  stops auto-play, and a finished game can be reviewed (but not one in
+  progress). Then it does the same on the
   [practice board](./practice-board.md#how-its-tested)'s own table code:
   a whole auto-played game on every board size and opening rule, which the
   helper must win. CI never touches the real BGA.

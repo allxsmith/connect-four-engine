@@ -376,6 +376,7 @@
       plies: norm.plies,
       toMove: norm.toMove,
       first: norm.first,
+      second: norm.second,
       decision,
       cells: norm.cells,
       heights: norm.cells.map((c) => c.length),

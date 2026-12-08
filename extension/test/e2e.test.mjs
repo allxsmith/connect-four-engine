@@ -220,13 +220,19 @@ test('confirm mode plays only when "Play it" is pressed', async () => {
 });
 
 test('auto-play needs the option and a choice at the table, and plays a whole game', async () => {
-  await setOptions({ allowAuto: true, startMode: 'suggest' });
+  await setOptions({
+    allowAuto: true,
+    startMode: 'suggest',
+    reviewSeconds: 0.1,
+  });
   const page = await table({
     size: '6x7',
     rule: 'none',
     mode: 'Training',
     confirm: '1',
   });
+  // No review while the game is on.
+  assert.equal(await button(page, 'review').count(), 0, 'review mid-game');
   await button(page, 'on').click();
   // Switching on never starts auto by itself.
   await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
@@ -256,6 +262,28 @@ test('auto-play needs the option and a choice at the table, and plays a whole ga
     logs.some((l) => l.tableId === '424242' && l.events.some((e) => e.played)),
     'game logged'
   );
+
+  // The game is over: review it, in the order it was played.
+  await button(page, 'review').click();
+  const summary = page.locator('#c4bga-badge [data-c4bga="summary"]');
+  await summary.waitFor({ timeout: 120_000 });
+  assert.match(await summary.textContent(), /\d/);
+  assert.equal(
+    await page.locator('#c4bga-badge [data-c4bga="order"]').count(),
+    0,
+    'move order known'
+  );
+  const verdict = page.locator('#c4bga-badge [data-c4bga="verdict"]');
+  assert.ok((await verdict.textContent()).length > 0);
+  // Stepping moves on; closing goes back to the badge.
+  const first = await page.locator('#c4bga-badge').textContent();
+  await button(page, 'review-next').click();
+  await page.waitForFunction(
+    (t) => document.getElementById('c4bga-badge').textContent !== t,
+    first
+  );
+  await button(page, 'review-close').click();
+  await button(page, 'review').waitFor();
   await page.close();
 });
 
@@ -325,7 +353,7 @@ test('replays: analysis only, no play buttons', async () => {
     .locator('#c4bga-badge [data-c4bga="move"]')
     .filter({ hasText: /^Column \d+$/ })
     .waitFor({ timeout: 30_000 });
-  for (const b of ['mode-auto', 'mode-confirm', 'play'])
+  for (const b of ['mode-auto', 'mode-confirm', 'play', 'review'])
     assert.equal(await button(page, b).count(), 0, b);
   await page.close();
 });

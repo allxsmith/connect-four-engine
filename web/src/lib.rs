@@ -26,6 +26,12 @@
 //!   the seconds left in the bank, or `seconds+increment` (`75+7`), as the
 //!   CLI's `--clock` takes it. The BGA extension uses this with the player's
 //!   real clock.
+//! * `analyse SIZE MS [DROPS...]`: a plain search of the board after those
+//!   drops (columns from 1, no opening rule, no book), for the game review:
+//!   the best column, the score, and the side to move's winning chances
+//!   (`win`, from 0 to 1) with the result when it is proven. A finished board
+//!   answers at once with `over`. The BGA extension's post-game review runs
+//!   it on every position of a game.
 //! * `new`: forget earlier searches (a new game).
 //! * `version`: the engine version and the book's size.
 //!
@@ -34,8 +40,9 @@
 
 use c4engine::clock::Clock;
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
+use c4engine::search::is_mate_score;
 use c4engine::search::{describe_score, Engine, Limits};
-use c4engine::{Book, Color, Geometry};
+use c4engine::{Board, Book, Color, Geometry};
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::time::Duration;
@@ -126,6 +133,10 @@ fn dispatch(cmd: &str) -> Result<String, String> {
             let (game, _) = game_from(&rest, false)?;
             let limits = clock_limits(&clock, &game);
             think_json(&game, limits)
+        }
+        Some("analyse") => {
+            let (board, ms) = board_from(&words[1..])?;
+            Ok(analyse_json(&board, ms))
         }
         Some("new") => {
             with_engine(Geometry::classic(), |e| e.clear());
@@ -305,6 +316,108 @@ fn think_json(game: &Game, limits: Limits) -> Result<String, String> {
     Ok(s)
 }
 
+/// `SIZE MS DROPS...` -> the board after those drops, and the time.
+fn board_from(args: &[&str]) -> Result<(Board, u64), String> {
+    let size = args.first().ok_or("missing board size")?;
+    let geo = Geometry::parse(size)?;
+    let t = args.get(1).ok_or("missing time in milliseconds")?;
+    let ms = t
+        .parse::<u64>()
+        .map_err(|_| format!("bad time '{t}'"))?
+        .clamp(1, MAX_MS);
+    let mut b = Board::new(geo);
+    for (i, a) in args[2..].iter().enumerate() {
+        if b.is_over() {
+            return Err(format!("drop {} ({a}): the game is already over", i + 1));
+        }
+        let col = match a.parse::<usize>() {
+            Ok(c) if (1..=geo.cols).contains(&c) => c - 1,
+            _ => return Err(format!("bad drop '{a}': a column 1-{}", geo.cols)),
+        };
+        b.play_checked(col)
+            .map_err(|e| format!("drop {} ({a}): {e}", i + 1))?;
+    }
+    Ok((b, ms))
+}
+
+/// The scale between search scores and winning chances, `sigmoid(k *
+/// score)`: the fitted scale stored with each size's network (9x9, 10x10;
+/// `div / (127 * 64)` in `engine/nets`), and about the same for the classic
+/// evaluation on the other sizes.
+fn win_scale(geo: Geometry) -> f64 {
+    match (geo.rows, geo.cols) {
+        (9, 9) => 0.0022,
+        (10, 10) => 0.0017,
+        _ => 0.002,
+    }
+}
+
+/// Winning chances for a result: 1, 0.5 or 0.
+fn result_win(result: &str) -> f64 {
+    match result {
+        "win" => 1.0,
+        "draw" => 0.5,
+        _ => 0.0,
+    }
+}
+
+fn analyse_json(b: &Board, ms: u64) -> String {
+    let plies = b.plies();
+    let to_move = color_name(b.side_to_move());
+    if b.is_over() {
+        // The side to move didn't make the last move: a four is theirs to
+        // have lost.
+        let result = if b.winner().is_some() { "loss" } else { "draw" };
+        return format!(
+            "{{\"ok\":true,\"plies\":{plies},\"colorToMove\":{},\"over\":true,\"result\":{},\"win\":{}}}",
+            quote(to_move),
+            quote(result),
+            result_win(result)
+        );
+    }
+    let geo = b.geometry();
+    let limits = Limits {
+        time: Some(Duration::from_millis(ms)),
+        ..Default::default()
+    };
+    let info = with_engine(geo, |e| e.search(b, limits));
+    let result: Option<&str> = if is_mate_score(info.score) {
+        Some(if info.score > 0 { "win" } else { "loss" })
+    } else if let Some(v) = info.proven {
+        Some(v.name())
+    } else if info.solved {
+        Some(if info.score > 0 {
+            "win"
+        } else if info.score < 0 {
+            "loss"
+        } else {
+            "draw"
+        })
+    } else {
+        None
+    };
+    let win = match result {
+        Some(r) => result_win(r),
+        None => 1.0 / (1.0 + (-win_scale(geo) * info.score as f64).exp()),
+    };
+    let pv: Vec<String> = info.pv.iter().map(|c| (c + 1).to_string()).collect();
+    let best = info
+        .best_move
+        .map_or("null".to_string(), |c| (c + 1).to_string());
+    format!(
+        "{{\"ok\":true,\"plies\":{plies},\"colorToMove\":{},\"over\":false,\"best\":{best},\
+         \"score\":{},\"scoreText\":{},\"result\":{},\"win\":{:.4},\"depth\":{},\"ms\":{},\"pv\":[{}]}}",
+        quote(to_move),
+        info.score,
+        quote(&describe_score(info.score, plies)),
+        result.map_or("null".to_string(), quote),
+        win,
+        info.depth,
+        info.elapsed.as_millis(),
+        pv.join(",")
+    )
+}
+
 /// A JSON string literal.
 fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -441,6 +554,42 @@ mod tests {
         let out = unsafe { std::slice::from_raw_parts(c4_output(), n) };
         let out = std::str::from_utf8(out).unwrap();
         assert!(out.contains("\"bookPositions\":"), "{out}");
+    }
+
+    #[test]
+    fn analyse_finds_the_win_and_reads_finished_boards() {
+        // Red to move with three in column 1: the win, proven.
+        let s = run("analyse 6x7 200 1 2 1 2 1 2");
+        assert!(s.contains("\"best\":1"), "{s}");
+        assert!(s.contains("\"result\":\"win\""), "{s}");
+        assert!(s.contains("\"win\":1.0000"), "{s}");
+        assert!(s.contains("\"colorToMove\":\"red\""), "{s}");
+        // After the four: Yellow to move has lost.
+        let s = run("analyse 6x7 50 1 2 1 2 1 2 1");
+        assert!(
+            s.contains("\"over\":true,\"result\":\"loss\",\"win\":0"),
+            "{s}"
+        );
+        // An open position: chances between 0 and 1, a legal best column.
+        let s = run("analyse 9x9 50 5 5 4");
+        assert!(s.contains("\"over\":false"), "{s}");
+        let win: f64 = s
+            .split("\"win\":")
+            .nth(1)
+            .and_then(|t| t.split(',').next())
+            .and_then(|t| t.parse().ok())
+            .expect("win");
+        assert!((0.0..=1.0).contains(&win), "{s}");
+        for cmd in [
+            "analyse",
+            "analyse 9x9",
+            "analyse 9x9 soon",
+            "analyse 6x7 50 8",
+            "analyse 6x7 50 1 2 1 2 1 2 1 3",
+        ] {
+            let s = run(cmd);
+            assert!(s.starts_with("{\"ok\":false,\"error\":"), "{cmd}: {s}");
+        }
     }
 
     #[test]

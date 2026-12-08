@@ -1,7 +1,8 @@
 // Runs in the page's own JavaScript world (manifest "world": "MAIN"), where
 // BGA's game object lives. It only reads: it copies a few facts about the
 // table into a JSON snapshot and hands it to the extension's content script
-// (content.js) as a DOM event. It never changes the page or calls BGA.
+// (content.js) as a DOM event, with the game's moves from BGA's own history
+// for the post-game review. It never changes the page or calls BGA.
 (function () {
   'use strict';
   if (window.__c4bgaPage) return;
@@ -29,6 +30,41 @@
       value: o.value == null ? null : String(o.value),
       label: String(o.valueLabel ?? o.label ?? o.value ?? ''),
     };
+  }
+
+  // The game's moves from BGA's notification history (g_gamelogs): playDisc
+  // with the column, swapPieces for a colour switch. Read again only when
+  // the history grows. The review checks them against the board before
+  // using them, so an unexpected shape costs nothing but this source.
+  let logLen = -1;
+  let logMoves = null;
+  function gameLog() {
+    const logs = window.g_gamelogs;
+    if (!Array.isArray(logs)) return null;
+    if (logs.length === logLen) return logMoves;
+    logLen = logs.length;
+    const drops = [];
+    let swapped = false;
+    const seen = new Set();
+    for (const p of logs) {
+      const data = p && Array.isArray(p.data) ? p.data : [];
+      for (const n of data) {
+        if (!n || typeof n !== 'object') continue;
+        const id =
+          n.uid || `${p.move_id}|${n.type}|${JSON.stringify(n.args || {})}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (n.type === 'playDisc') {
+          const a = n.args || {};
+          const x = Number(a.x ?? a.col ?? a.column);
+          if (Number.isInteger(x)) drops.push(x);
+        } else if (n.type === 'swapPieces') {
+          swapped = true;
+        }
+      }
+    }
+    logMoves = { drops, swapped };
+    return logMoves;
   }
 
   function snapshot() {
@@ -73,6 +109,7 @@
       speed: option(opts, 200, /speed/i),
       mode: option(opts, 201, /game mode/i),
       players,
+      log: gameLog(),
     };
   }
 

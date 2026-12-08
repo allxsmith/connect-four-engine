@@ -7,6 +7,7 @@ const DEFAULTS = {
   ruleOverride: '',
   keepLogs: true,
   approvedOpponents: '',
+  reviewSeconds: 0.5,
 };
 const LOG_KEY = 'c4bgaLogs';
 
@@ -17,6 +18,7 @@ async function load() {
   $('allowAuto').checked = !!s.allowAuto;
   $('startMode').value = s.startMode;
   $('thinkSeconds').value = s.thinkSeconds;
+  $('reviewSeconds').value = s.reviewSeconds;
   $('ruleOverride').value = s.ruleOverride;
   $('keepLogs').checked = !!s.keepLogs;
   $('approvedOpponents').value = s.approvedOpponents || '';
@@ -43,10 +45,15 @@ async function save() {
     60,
     Math.max(0.2, Number($('thinkSeconds').value) || DEFAULTS.thinkSeconds)
   );
+  const review = Math.min(
+    10,
+    Math.max(0.1, Number($('reviewSeconds').value) || DEFAULTS.reviewSeconds)
+  );
   await chrome.storage.sync.set({
     allowAuto: $('allowAuto').checked,
     startMode: $('startMode').value,
     thinkSeconds: secs,
+    reviewSeconds: review,
     ruleOverride: $('ruleOverride').value,
     keepLogs: $('keepLogs').checked,
     approvedOpponents: $('approvedOpponents').value,
@@ -58,6 +65,7 @@ for (const id of [
   'allowAuto',
   'startMode',
   'thinkSeconds',
+  'reviewSeconds',
   'ruleOverride',
   'keepLogs',
   'approvedOpponents',

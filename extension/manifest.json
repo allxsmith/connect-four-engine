@@ -39,7 +39,7 @@
         "https://connect-four-engine.pages.dev/*",
         "https://*.connect-four-engine.pages.dev/*"
       ],
-      "js": ["src/bga.js", "src/content.js"],
+      "js": ["src/bga.js", "src/review.js", "src/content.js"],
       "css": ["src/overlay.css"],
       "run_at": "document_idle",
       "all_frames": true
