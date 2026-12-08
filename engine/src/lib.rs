@@ -12,6 +12,7 @@
 //! * [`bookgen`]: building the book by deep offline search.
 //! * [`bookgrow`]: growing deep 9x9 and 10x10 lines best-first, with negamax backup.
 //! * [`solver`]: a win/draw/loss solver used for the 6x7 book.
+//! * [`swaptable`]: measured results of the pie and swap decision positions.
 //! * [`selfplay`]: engine-vs-engine games and matches.
 //! * [`tune`]: self-play tuning of the evaluation weights (Texel's method).
 //! * [`tuned`]: the tuned weights, one set per board size.
@@ -28,6 +29,7 @@ pub mod search;
 pub mod selfplay;
 pub mod solver;
 pub mod spsa;
+pub mod swaptable;
 pub mod time;
 pub mod tt;
 pub mod tune;

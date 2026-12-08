@@ -10,11 +10,12 @@ searching:
 
 - **Moves:** if the position (or its mirror image) is in the book, the engine
   plays the book move at once.
-- **Pie and swap decisions:** the second player switches colours exactly when
-  the book scores the position below zero for Yellow.
-- **First player under pie or swap:** of every way to place the opening discs,
-  the engine picks the one the book scores closest to even, because the
-  opponent will take whichever colour is better.
+- **Pie and swap decisions:** the [swap table](./swap-table.md) decides,
+  from measured results; a proven book result always wins over it, and with
+  `--swap-table none` the second player switches when the book scores the
+  position below zero for Yellow.
+- **First player under pie or swap:** the swap table's opening; where it has
+  none (6x7 swap, 8x9, 9x8), the opening the book scores closest to even.
 
 ## What is in it
 
