@@ -68,6 +68,18 @@ On 9x9, the Arena board, the gain is proven. On 10x10 smart time came out
 ahead too but not by enough to prove it on its own; over both boards together
 it is about +13 Elo (± 11).
 
+Retested after pondering and the regrown books landed, with both sides
+pondering as they do on BGA (two threads each, the new books and the swap
+table):
+
+| Board | Games | Score | Elo      | Sequential test [0, 15]                      |
+| ----- | ----- | ----- | -------- | -------------------------------------------- |
+| 9x9   | 1,200 | 51.1% | +8 ± 20  | no decision at the 1,200-game cap (LLR 0.07) |
+| 10x10 | 1,200 | 52.3% | +16 ± 20 | no decision at the 1,200-game cap (LLR 1.72) |
+
+Smart time stays ahead on both boards with pondering on, about +12 Elo (± 14)
+together, though neither run proves it alone.
+
 ```sh
 ./target/release/c4 match --size 9x9 --rule swap --clock 6+0.15 --sprt 0,15 \
     --a tuned --b tuned --a-search default --b-search default,tm=off
