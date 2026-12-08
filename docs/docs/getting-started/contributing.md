@@ -54,42 +54,81 @@ pnpm --filter extension test
 pnpm --filter extension test:e2e
 ```
 
-## Cutting a release
+## Releases
 
-Releases are built and published by the
+Releases happen by themselves. On every merge to `main` the
 [Release workflow](https://github.com/allxsmith/connect-four-engine/actions/workflows/release.yml)
-(`.github/workflows/release.yml`) when a version tag is pushed. Nobody
-uploads files by hand.
+runs [semantic-release](https://semantic-release.gitbook.io), which reads the
+commit messages merged since the last release and decides whether they make a
+new one. Nobody tags or uploads anything by hand.
 
-1. In a pull request, set the new version. It lives in `Cargo.toml`, the
-   extension's `manifest.json` and `package.json`, and `Cargo.lock`, and one
-   command changes them all:
+### Write commit messages that say what changed
 
-   ```sh
-   node scripts/version.mjs set 0.2.0
-   ```
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+a type, a colon, then what changed.
 
-   Versions are plain `X.Y.Z` numbers (Chrome takes nothing else in an
-   extension's version).
+| Commit message starts with                         | Release                    | Example                                         |
+| -------------------------------------------------- | -------------------------- | ----------------------------------------------- |
+| `fix:`                                             | Patch: 1.2.3 to 1.2.4      | `fix: read the clock on BGA's turn-based games` |
+| `perf:`                                            | Patch                      | `perf: share the hash between search threads`   |
+| `feat:`                                            | Minor: 1.2.3 to 1.3.0      | `feat: neural evaluation for 10x10`             |
+| `feat!:`, or a `BREAKING CHANGE:` line in the body | Major: 1.2.3 to 2.0.0      | `feat!: new opening book format`                |
+| `docs:`, `ci:`, `chore:`, `test:`, `refactor:`     | None                       | `docs: explain the swap rule`                   |
+| anything else                                      | None (it's simply ignored) | `Update README`                                 |
 
-2. Merge it, then tag that commit on `main` and push the tag:
+A scope in brackets is fine too: `feat(extension): ...`. How a pull request
+is merged decides which messages count:
 
-   ```sh
-   git switch main && git pull
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
+- **Merge commit** (GitHub's default, and how this repository has merged so
+  far): every commit in the pull request is read, so each one needs the
+  format. One `feat:` among them is enough for a minor release.
+- **Squash and merge**: only the squashed commit's message counts, which
+  GitHub takes from the pull request's title. Give the title the format.
 
-3. The workflow checks that the tag matches the version in the files (and
-   stops if it doesn't), builds `c4` for five platforms, the extension and
-   the WebAssembly module, writes `SHA256SUMS`, signs build provenance for
-   every file, and publishes the release with generated notes.
-   [Download a release](./download.md) lists the files.
+Several merges can go into one release: nothing is lost if a pull request
+releases nothing, its changes ship with the next one that does.
 
-To try the whole build without releasing anything, click **Run workflow** on
-the Release workflow's page. A pull request that changes the workflow runs it
-the same way. Both keep the files and `SHA256SUMS` as a workflow artifact
-named `release-files`, and publish nothing.
+### What a release does
+
+When the commits call for a release, the workflow:
+
+1. works out the version (the first release is `1.0.0`);
+2. tags the merged commit `vX.Y.Z` and opens a draft GitHub Release;
+3. checks out the tag, writes its version into `Cargo.toml`, `Cargo.lock` and
+   the extension's `manifest.json` and `package.json` for the build (with
+   `scripts/version.mjs`), builds `c4` for five platforms, the extension and
+   the WebAssembly module, writes `SHA256SUMS` and signs build provenance;
+4. publishes the GitHub Release with notes made from the commit messages,
+   grouped into features and fixes. [Download a release](./download.md) lists
+   the files.
+
+The rules are in `release.config.mjs`. The release never commits to `main`:
+the version files there keep a placeholder (`0.1.0`), so a build from source
+calls itself that, and only release builds carry a release's version.
+
+### Protecting main
+
+Branch protection on `main` (pull requests only, required checks, no force
+pushes) is fine: a release only pushes a tag and makes a GitHub Release. Two
+things would stop it:
+
+- a tag ruleset that limits who can create `v*` tags, unless GitHub Actions
+  may bypass it;
+- **Workflow permissions** set to read-only in the repository's Actions
+  settings. The Release workflow asks for `contents: write` itself, so the
+  default setting is fine.
+
+If a build fails after the tag is made, the release stays a draft on the
+Releases page. Fix the cause if it's in the repository, or use **Re-run failed
+jobs** on that workflow run (not **Re-run all jobs**, which would try to
+release the same version again).
+
+### Try it without releasing
+
+Click **Run workflow** on the Release workflow's page to build everything
+from any branch without releasing. A pull request that changes the release
+setup does the same. Both keep the files and `SHA256SUMS` as a workflow
+artifact named `release-files`.
 
 ## Measuring strength
 

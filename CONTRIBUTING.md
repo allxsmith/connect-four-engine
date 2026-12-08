@@ -30,13 +30,20 @@ pnpm --filter extension test      # unit tests
 pnpm --filter extension test:e2e  # browser tests (pnpm --filter extension exec playwright install chromium)
 ```
 
-## Releases
+## Commit messages and releases
 
-A release is published by `.github/workflows/release.yml` when a tag `vX.Y.Z`
-is pushed: `c4` for Linux, macOS and Windows, the Chrome extension and the
-WebAssembly module, with `SHA256SUMS` and build provenance. Set the version
-first with `node scripts/version.mjs set X.Y.Z` (the tag has to match it). The
-steps are under "Cutting a release" in
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+`fix: ...` makes a patch release, `feat: ...` a minor release, `feat!: ...` (or
+a `BREAKING CHANGE:` line) a major one, and `docs:`, `ci:`, `chore:`, `test:`
+or `refactor:` no release. With a merge commit every commit in the pull
+request counts; with squash and merge, the pull request's title does.
+
+Releases are automatic: on every merge to `main`, semantic-release
+(`release.config.mjs`, run by `.github/workflows/release.yml`) decides from
+those messages whether to release, tags the merged commit, and publishes
+`c4` for Linux, macOS and Windows, the Chrome extension and the WebAssembly
+module with `SHA256SUMS` and build provenance. It never commits to `main`, so
+`main` can be a protected branch. Details: "Releases" in
 `docs/docs/getting-started/contributing.md`.
 
 ## CI

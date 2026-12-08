@@ -1,7 +1,7 @@
 name: Release
 
-# Builds everything a release ships and, for a version tag, publishes it as a
-# GitHub Release with SHA-256 checksums and build provenance:
+# Releases automatically when work merged to main calls for it, and builds
+# everything a release ships:
 #
 #   c4-vX.Y.Z-<target>.tar.gz / .zip   the c4 command-line engine for Linux
 #                                      (static), macOS and Windows
@@ -11,29 +11,36 @@ name: Release
 #   SHA256SUMS                         a SHA-256 checksum for each file above
 #
 # Triggers:
-#   - a tag vX.Y.Z pushed (git tag v0.2.0 && git push origin v0.2.0): build
-#     and publish. The tag has to match the version in Cargo.toml and the
-#     extension's manifest.json and package.json (scripts/version.mjs).
-#   - Run workflow in the Actions tab, and pull requests that change this
-#     workflow or scripts/version.mjs: build everything as a dry run and keep
-#     the files as a workflow artifact named release-files. Nothing is
-#     published.
+#   - a push to main (a merged pull request): semantic-release reads the
+#     commits since the last release (Conventional Commits: fix: is a patch,
+#     feat: a minor version, feat!: a major one; docs:, ci:, chore: and the
+#     like release nothing). If they call for a release, it tags the merged
+#     commit vX.Y.Z and opens a draft GitHub Release. It never pushes a
+#     commit, so main can be a protected branch. The jobs below check out the
+#     tag, write its version into Cargo.toml, Cargo.lock and the extension
+#     for the build (scripts/version.mjs set), build every file, checksum and
+#     attest them, attach them to the draft and publish it. Rules:
+#     release.config.mjs.
+#   - Run workflow in the Actions tab, and pull requests that change the
+#     release setup: build everything as a dry run and keep the files as a
+#     workflow artifact named release-files. Nothing is released.
 #
 # docs/docs/getting-started/download.md says what each file is and how to
-# check it; docs/docs/getting-started/contributing.md#cutting-a-release says
-# how to cut one.
+# check it; docs/docs/getting-started/contributing.md#releases says how
+# releases happen.
 #
 # Security: the build jobs run repo code with read-only access and no
-# secrets. Only the publish job can write, and it runs no repo code: it never
-# checks out the repo, it only downloads the built files, checksums them and
-# hands them to gh. Same split as docs.yml.
+# secrets. The release job runs repo code with write access, but only on a
+# push to main, which is code already merged. The publish job runs no repo
+# code: it only downloads the built files and hands them to gh.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - 'release.config.mjs'
       - 'scripts/version.mjs'
 
 # No workflow-level grants; each job takes exactly what it needs.
@@ -41,8 +48,8 @@ permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
-  # Never cancel a release half published; a dry run can make way.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Never cancel a release half made; a dry run can make way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -50,39 +57,69 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
+  # On a push to main: release if the commits call for one. Otherwise (pull
+  # requests, Run workflow): read the version in the files for a dry run.
   version:
     name: Version
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write # push the tag, make the draft release
+      issues: read
+      pull-requests: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # semantic-release reads every commit and tag since the last release.
+          fetch-depth: 0
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: github.event_name == 'push'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-      # For a tag, the tag has to be v<version>. The tag name reaches the
-      # shell only through an environment variable.
-      - name: Read and check the version
+          cache: ${{ github.event_name == 'push' && 'pnpm' || '' }}
+      - name: Install semantic-release
+        if: github.event_name == 'push'
+        run: pnpm install --frozen-lockfile
+      - name: Release if the commits call for one
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm exec semantic-release
+      # A release leaves its tag on HEAD, and the tag is the version. No tag
+      # means nothing to release; a dry run builds the version in the files.
+      - name: Read the version
         id: version
         env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$REF_TYPE" = "tag" ]; then
-            VERSION=$(node scripts/version.mjs check "$REF_NAME")
+          VERSION=$(node scripts/version.mjs)
+          TAG=$(git tag --points-at HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$TAG" ]; then
+            VERSION=${TAG#v}
+            echo "Released $TAG: building it" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=true
+          elif [ "$EVENT" = "push" ]; then
+            echo "No release: no fix:, feat: or breaking commit since the last one" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=false
           else
-            VERSION=$(node scripts/version.mjs)
+            echo "Dry run of version $VERSION: nothing is released" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=true
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Version $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "build=$BUILD"
+          } >> "$GITHUB_OUTPUT"
 
   cli:
     name: c4 (${{ matrix.target }})
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -114,13 +151,21 @@ jobs:
       run:
         shell: bash
     steps:
+      # The release's tag, or this commit for a dry run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.version.outputs.tag || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
+      # A release's version is its tag; main's files keep a placeholder.
+      - name: Write the release's version
+        if: needs.version.outputs.tag != ''
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/version.mjs set "$VERSION"
       - name: Build
         run: cargo build --release --locked --target "$TARGET" -p connect-four-engine --bin c4
       # The binary starts, knows its version, and finds a move with the
@@ -159,6 +204,7 @@ jobs:
   extension:
     name: Chrome extension and WebAssembly module
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -167,6 +213,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.version.outputs.tag || github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -178,6 +225,12 @@ jobs:
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
+      # A release's version is its tag; main's files keep a placeholder.
+      - name: Write the release's version
+        if: needs.version.outputs.tag != ''
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/version.mjs set "$VERSION"
       # Builds the engine to WebAssembly, then extension/dist/. The browser
       # tests run in the Extension workflow on every change to main.
       - name: Build the extension
@@ -232,13 +285,15 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  # semantic-release made the release as a draft; this adds the files and
+  # publishes it.
   publish:
     name: Publish the GitHub Release
     needs: [version, checksums]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.version.outputs.tag != ''
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # create the release and upload its files
+      contents: write # upload the files and publish the release
       id-token: write # sign the build provenance
       attestations: write # store it
     steps:
@@ -253,44 +308,11 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: release/SHA256SUMS
-      - name: Release notes
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          cat > notes.md <<EOF
-          ## Downloads
-
-          | File | What it is |
-          | --- | --- |
-          | \`c4-v$VERSION-x86_64-unknown-linux-musl.tar.gz\` | \`c4\` for Linux on x86-64 (static) |
-          | \`c4-v$VERSION-aarch64-unknown-linux-musl.tar.gz\` | \`c4\` for Linux on ARM64 (static) |
-          | \`c4-v$VERSION-aarch64-apple-darwin.tar.gz\` | \`c4\` for macOS on Apple silicon |
-          | \`c4-v$VERSION-x86_64-apple-darwin.tar.gz\` | \`c4\` for macOS on Intel |
-          | \`c4-v$VERSION-x86_64-pc-windows-msvc.zip\` | \`c4.exe\` for Windows on x86-64 |
-          | \`connect-four-bga-extension-v$VERSION.zip\` | The Chrome extension for Board Game Arena (unzip, then Load unpacked) |
-          | \`c4web-v$VERSION.wasm\` | The engine as a WebAssembly module |
-          | \`SHA256SUMS\` | SHA-256 checksums of the files above |
-
-          Check a download before you use it, in the folder you downloaded to:
-
-          \`\`\`sh
-          sha256sum --check --ignore-missing SHA256SUMS      # Linux
-          shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
-          \`\`\`
-
-          On Windows, \`Get-FileHash FILE\` in PowerShell prints the hash to compare with the file's line in \`SHA256SUMS\`.
-          Every file also has signed build provenance: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`.
-          More in the docs: https://connect4.allxsmith.com/docs/getting-started/download
-
-          EOF
-      - name: Create the release
+      - name: Add the files and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gh release create "$TAG" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" \
-            --notes-file notes.md \
-            --generate-notes \
-            --verify-tag
+          gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
