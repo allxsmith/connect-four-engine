@@ -129,6 +129,23 @@ positions the older way used for the other sizes
 ([Building the book](../opening-book/building.md)), and `copy` replaces whole
 size sections from another book file.
 
+## prep
+
+Prepare for one opponent from their past games; see
+[Preparing for one opponent](../opening-book/prep.md).
+
+```sh
+./target/release/c4 prep import --log table.txt --opponent "Their name" --out dad.games
+./target/release/c4 prep slips --games dad.games --size 9x9 --rule swap
+./target/release/c4 prep build --games dad.games --size 9x9 --rule swap --out dad-9x9.prep
+./target/release/c4 prep test --prep dad-9x9.prep --size 9x9 --rule swap --games 200
+```
+
+`import` adds one game from a BGA replay log, `slips` lists their costliest
+moves, `build` writes the prepared actions, `test` plays the same games with
+and without them against a stand-in (or the opponent's own recorded answers
+with `--opp-replay`), and `history` plays practice games against a stand-in.
+
 ## tune
 
 Generate self-play data, fit the evaluation to it, or train a network on it.
