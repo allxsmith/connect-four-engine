@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Practice board (test harness)</title>
+    <!--
+      The docs site's practice board table (docs/src/components/PracticeTable/
+      table.js, the same file), on a bare page for the extension's browser
+      tests, served at the practice board's address by Playwright's routing.
+      The opponent is a fixed, simple rule instead of the engine, so games
+      are quick and the same every time.
+
+      Query: size, rule, seat, mode, clock, confirm=0|1, recolour,
+      botName, botDecision=keep|swap (what the opponent does at the pie or
+      swap decision), table (the table id).
+    -->
+    <style>
+      .c4p-board {
+        display: grid;
+        grid-template-columns: repeat(var(--c4p-cols), 40px);
+        gap: 2px;
+        background: #1d4ed8;
+        padding: 4px;
+        width: max-content;
+      }
+      .c4p-square {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: #fff;
+        display: flex;
+      }
+      .disc {
+        flex: 1;
+        border-radius: 50%;
+      }
+      .disccolor_ff0000 {
+        background: #e5383b;
+      }
+      .disccolor_ffff00 {
+        background: #f6c431;
+      }
+      .c4p-button {
+        display: inline-block;
+        padding: 4px 10px;
+        margin: 4px;
+        background: #1d4ed8;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host"></div>
+    <script type="module">
+      import { createPracticeTable } from '/practice-table.js';
+
+      const q = new URLSearchParams(location.search);
+      const pick = (k) => (q.has(k) ? q.get(k) : undefined);
+      const options = Object.fromEntries(
+        Object.entries({
+          size: pick('size'),
+          rule: pick('rule'),
+          seat: pick('seat'),
+          mode: pick('mode'),
+          clock: pick('clock') ?? '',
+          confirm: q.get('confirm') === '1',
+          recolour: pick('recolour'),
+          botName: pick('botName'),
+          tableId: pick('table'),
+          botDelayMs: 50,
+        }).filter(([, v]) => v !== undefined)
+      );
+      const botDecision = q.get('botDecision') || 'keep';
+
+      // The opponent: at the decision it does as told; otherwise it drops in
+      // the first open column from the middle outwards.
+      function opponent(g) {
+        if (g.decision) return botDecision;
+        const mid = Math.ceil(g.cols / 2);
+        const order = [mid];
+        for (let d = 1; d < g.cols; d++) order.push(mid + d, mid - d);
+        return String(
+          order
+            .filter((c) => c >= 1 && c <= g.cols)
+            .find((c) => g.legal.includes(String(c)))
+        );
+      }
+
+      window.practiceLog = [];
+      window.practice = createPracticeTable(
+        document.getElementById('host'),
+        options,
+        {
+          opponent,
+          onChange: (info) => {
+            window.practiceInfo = info;
+            window.practiceLog.push(info.actions.join(' '));
+          },
+        }
+      );
+    </script>
+  </body>
+</html>

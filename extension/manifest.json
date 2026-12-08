@@ -21,7 +21,10 @@
     {
       "matches": [
         "https://boardgamearena.com/*",
-        "https://*.boardgamearena.com/*"
+        "https://*.boardgamearena.com/*",
+        "https://connect4.allxsmith.com/*",
+        "https://connect-four-engine.pages.dev/*",
+        "https://*.connect-four-engine.pages.dev/*"
       ],
       "js": ["src/page.js"],
       "world": "MAIN",
@@ -31,7 +34,10 @@
     {
       "matches": [
         "https://boardgamearena.com/*",
-        "https://*.boardgamearena.com/*"
+        "https://*.boardgamearena.com/*",
+        "https://connect4.allxsmith.com/*",
+        "https://connect-four-engine.pages.dev/*",
+        "https://*.connect-four-engine.pages.dev/*"
       ],
       "js": ["src/bga.js", "src/review.js", "src/content.js"],
       "css": ["src/overlay.css"],

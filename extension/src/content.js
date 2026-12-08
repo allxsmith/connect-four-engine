@@ -36,6 +36,14 @@
     reviewSeconds: 0.5,
   };
   const PLAY_STATES = new Set(['playerTurn', 'playerTurnOrSwap']);
+  // This project's practice board (connect4.allxsmith.com/practice and its
+  // pull request previews): a table laid out like BGA's, with a built-in
+  // opponent, for trying the helper. It goes through the same checks as a
+  // BGA table; only the badge's words say where you are.
+  const PRACTICE =
+    /^(?:connect4\.allxsmith\.com|(?:[a-z0-9-]+\.)?connect-four-engine\.pages\.dev)$/.test(
+      location.hostname
+    );
   const LOG_KEY = 'c4bgaLogs';
   const MAX_GAMES = 100;
 
@@ -142,7 +150,13 @@
     }
     const mode = C.parseGameMode(s.mode && s.mode.label);
     if (mode === 'training')
-      return { ok: true, analysis: false, label: 'Training mode table' };
+      return {
+        ok: true,
+        analysis: false,
+        label: PRACTICE
+          ? 'Practice board (Training mode)'
+          : 'Training mode table',
+      };
     if (mode === 'rated') {
       const check = C.approvedOpponents(
         withNames(s.players),
@@ -154,7 +168,7 @@
         ok: true,
         analysis: false,
         rated: true,
-        label: `Rated game against ${check.opponents.join(', ')}, on your approved list`,
+        label: `${PRACTICE ? 'Practice board: rated' : 'Rated'} game against ${check.opponents.join(', ')}, on your approved list`,
       };
     }
     if (mode === 'arena') return { ok: false, label: 'Off: Arena game' };
@@ -1131,6 +1145,7 @@
       started: new Date().toISOString(),
       url: location.href.split('#')[0],
       analysis: !!(table.gate && table.gate.analysis),
+      practice: PRACTICE,
       gameMode: snap && snap.mode ? snap.mode.label : null,
       rated: !!(table.gate && table.gate.rated),
       rule: snap ? ruleOf(snap) : null,

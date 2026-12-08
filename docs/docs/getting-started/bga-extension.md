@@ -86,7 +86,9 @@ game.
 
 ## What it reads
 
-From the BGA page, and nothing else:
+It runs on BGA's pages and on this site's [practice board](./practice-board.md)
+(connect4.allxsmith.com and its pull request previews), and nowhere else.
+From the page, and nothing else:
 
 - the board: the squares and the disc colours in them, and the last move's
   mark;
@@ -212,6 +214,15 @@ the order the moves were played in, it reviews one order that reaches the
 final board and says so, so take the grades of that game with a pinch of
 salt.
 
+## Practice without an opponent
+
+When nobody is online, use the [practice board](./practice-board.md): a table
+on this site laid out like BGA's, with a built-in opponent, every board size
+and the pie and swap rules. The extension runs there as it does on BGA, and
+the badge reads **Practice board (Training mode)**. It's also the place to
+check your approved list (set the table to Normal mode and the opponent's
+username to a listed name) before a rated game.
+
 ## Game logs
 
 With logging on (the default), each game the helper was switched on in is
@@ -241,9 +252,12 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
   extension into Chromium against a mock BGA table: suggest never plays,
   rated tables stay off unless the opponent is on the approved list (and
   then never auto-play), auto-play needs both locks and wins whole games,
-  swap and pie decisions under both ways BGA can recolour, a misread
-  board stops auto-play, and a finished game can be reviewed (but not one in
-  progress). CI never touches the real BGA.
+  swap and pie decisions under both ways BGA can recolour, a misread board
+  stops auto-play, and a finished game can be reviewed (but not one in
+  progress). Then it does the same on the
+  [practice board](./practice-board.md#how-its-tested)'s own table code:
+  a whole auto-played game on every board size and opening rule, which the
+  helper must win. CI never touches the real BGA.
 
 ```sh
 pnpm --filter extension test       # unit tests
