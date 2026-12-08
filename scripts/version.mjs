@@ -2,12 +2,15 @@
 // The project's version lives in three files that have to agree: the Cargo
 // workspace (Cargo.toml, so `c4 --version` and the WebAssembly module's
 // `version` command), the Chrome extension's manifest.json and its
-// package.json. A release tag vX.Y.Z has to match them too.
+// package.json. On main they hold a placeholder; a release build writes the
+// release's version into them.
 //
 //   node scripts/version.mjs                print the version (fails if the files disagree)
 //   node scripts/version.mjs check v0.2.0   also fail unless the tag is v<version>
 //   node scripts/version.mjs set 0.2.0      write a new version into all three
-//                                           files and Cargo.lock
+//                                           files and Cargo.lock (the Release
+//                                           workflow runs this before it builds
+//                                           a release, with the tag's version)
 //
 // Versions are plain X.Y.Z: Chrome takes only dot-separated numbers in an
 // extension's version, so there are no pre-release suffixes.
