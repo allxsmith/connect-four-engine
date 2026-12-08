@@ -5,8 +5,11 @@
 // What it will and won't do:
 // - It stays off until you switch it on at a table, by hand, for that game.
 // - It only switches on at unrated (Training mode) tables you are playing
-//   at, or in replays (analysis only). Rated, Arena and unknown tables get
-//   an "off" badge and nothing else.
+//   at, at rated tables where every opponent is on your approved list in
+//   the options, or in replays (analysis only). Other rated tables, Arena
+//   and unknown tables get an "off" badge and nothing else.
+// - At rated tables it suggests or confirms only: Auto stays at Training
+//   tables.
 // - Suggest mode (the default) only shows the move. Confirm mode adds a
 //   "Play it" button. Auto mode plays by itself, and only when you allowed
 //   it in the extension's options and picked it at this table; it shows a
@@ -25,6 +28,7 @@
     thinkSeconds: 3,
     ruleOverride: '',
     keepLogs: true,
+    approvedOpponents: '',
   };
   const PLAY_STATES = new Set(['playerTurn', 'playerTurnOrSwap']);
   const LOG_KEY = 'c4bgaLogs';
@@ -110,6 +114,20 @@
     return out;
   }
 
+  /** Players' names, from BGA's game object or, failing that, the page. */
+  function withNames(players) {
+    const out = {};
+    for (const [id, p] of Object.entries(players || {})) {
+      let name = String((p && p.name) || '').trim();
+      if (!name) {
+        const e = document.getElementById(`player_name_${id}`);
+        name = e ? String(e.textContent || '').trim() : '';
+      }
+      out[id] = { ...p, name };
+    }
+    return out;
+  }
+
   /** Whether the helper may run at this table, and in what role. */
   function gate(s) {
     if (s.archive)
@@ -120,7 +138,20 @@
     const mode = C.parseGameMode(s.mode && s.mode.label);
     if (mode === 'training')
       return { ok: true, analysis: false, label: 'Training mode table' };
-    if (mode === 'rated') return { ok: false, label: 'Off: rated game' };
+    if (mode === 'rated') {
+      const check = C.approvedOpponents(
+        withNames(s.players),
+        s.playerId,
+        settings.approvedOpponents
+      );
+      if (!check.ok) return { ok: false, label: 'Off: rated game' };
+      return {
+        ok: true,
+        analysis: false,
+        rated: true,
+        label: `Rated game against ${check.opponents.join(', ')}, on your approved list`,
+      };
+    }
     if (mode === 'arena') return { ok: false, label: 'Off: Arena game' };
     return { ok: false, label: "Off: can't tell whether this table is rated" };
   }
@@ -160,6 +191,16 @@
     if (!table || table.id !== s.tableId) newTable(s);
     const g = gate(s);
     table.gate = g;
+    if (!g.ok && table.on) {
+      // A rated table can stop qualifying mid-game (a name taken off the
+      // list): switch off, and it takes a new press to come back on.
+      table.on = false;
+      table.mode = 'suggest';
+      suggestion = null;
+      request = null;
+      logEvent({ off: true, why: g.label });
+    }
+    if (g.rated && table.mode === 'auto') table.mode = 'suggest';
     if (!g.ok || !table.on) {
       clearMarks();
       render();
@@ -364,8 +405,13 @@
     render();
   }
 
+  /** Auto-play is for Training tables only, never rated ones. */
+  function autoAllowed() {
+    return !!settings.allowAuto && !(table && table.gate && table.gate.rated);
+  }
+
   function setMode(mode) {
-    if (mode === 'auto' && !settings.allowAuto) return;
+    if (mode === 'auto' && !autoAllowed()) return;
     table.mode = mode;
     if (mode === 'auto') played = null;
     logEvent({ mode });
@@ -514,10 +560,12 @@
               type: 'button',
               'data-c4bga': 'mode-auto',
               'aria-pressed': String(table.mode === 'auto'),
-              disabled: !settings.allowAuto,
-              title: settings.allowAuto
+              disabled: !autoAllowed(),
+              title: autoAllowed()
                 ? 'Play moves by itself at this table'
-                : "Allow auto-play in the extension's options first",
+                : g.rated
+                  ? 'Auto-play is for Training tables only'
+                  : "Allow auto-play in the extension's options first",
               onclick: () => setMode('auto'),
             },
             'Auto'
@@ -627,6 +675,7 @@
       url: location.href.split('#')[0],
       analysis: !!(table.gate && table.gate.analysis),
       gameMode: snap && snap.mode ? snap.mode.label : null,
+      rated: !!(table.gate && table.gate.rated),
       rule: snap ? ruleOf(snap) : null,
       size: null,
       events: [],

@@ -10,16 +10,18 @@
       <h1>Connect Four engine helper</h1>
       <p class="warning">
         <strong>Friendly games only.</strong> Board Game Arena's terms forbid
-        automated play and outside help in games. Use this only in unrated
-        (Training mode) games with people who know you're using it, never in
-        rated games or against strangers. Any risk to your BGA account is yours.
+        automated play and outside help in games. Use this only with people who
+        know you're using it: in unrated (Training mode) games, or in rated
+        games against the opponents you list below. Never against strangers. Any
+        risk to your BGA account is yours.
       </p>
 
       <h2>At each table</h2>
       <p>
         The helper starts off at every table. It shows a badge on the page, and
-        you switch it on for that one game. It never switches on at rated or
-        Arena tables.
+        you switch it on for that one game. It never switches on at Arena
+        tables, or at rated tables unless every opponent is on your approved
+        list below.
       </p>
       <label class="row">
         <span>When I switch it on, start in</span>
@@ -31,6 +33,25 @@
         </select>
       </label>
 
+      <h2>Rated games</h2>
+      <label class="row stack">
+        <span>
+          Approved opponents for rated games: one BGA username per line. In a
+          rated game the helper can be switched on only when your opponent is on
+          this list (capital letters don't matter). It suggests or confirms
+          there; auto-play stays at Training tables. Leave it empty to keep the
+          helper off in every rated game.
+        </span>
+        <textarea
+          id="approvedOpponents"
+          rows="4"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="One username per line"
+        ></textarea>
+      </label>
+      <p id="approvedCount" class="muted"></p>
+
       <h2>Auto-play</h2>
       <label class="row check">
         <input type="checkbox" id="allowAuto" />
@@ -38,7 +59,7 @@
           Let me pick <strong>Auto</strong> at a table, where the helper plays
           its own moves. Even with this on, Auto is chosen by hand at each
           table, and the badge shows AUTO-PLAY ON with a Stop button the whole
-          game.
+          game. Training tables only, never rated ones.
         </span>
       </label>
 
@@ -75,6 +96,7 @@
       </p>
       <p id="saved" class="muted" role="status"></p>
     </main>
+    <script src="bga.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

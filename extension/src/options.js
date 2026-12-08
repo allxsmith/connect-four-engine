@@ -6,6 +6,7 @@ const DEFAULTS = {
   thinkSeconds: 3,
   ruleOverride: '',
   keepLogs: true,
+  approvedOpponents: '',
 };
 const LOG_KEY = 'c4bgaLogs';
 
@@ -18,6 +19,8 @@ async function load() {
   $('thinkSeconds').value = s.thinkSeconds;
   $('ruleOverride').value = s.ruleOverride;
   $('keepLogs').checked = !!s.keepLogs;
+  $('approvedOpponents').value = s.approvedOpponents || '';
+  countApproved();
   await countLogs();
 }
 
@@ -26,6 +29,13 @@ async function countLogs() {
   $('logCount').textContent = logs.length
     ? `${logs.length} game${logs.length === 1 ? '' : 's'} logged.`
     : 'No games logged yet.';
+}
+
+function countApproved() {
+  const n = globalThis.C4BGA.parseApproved($('approvedOpponents').value).length;
+  $('approvedCount').textContent = n
+    ? `${n} name${n === 1 ? '' : 's'} on the list.`
+    : 'No names: the helper stays off in rated games.';
 }
 
 async function save() {
@@ -39,6 +49,7 @@ async function save() {
     thinkSeconds: secs,
     ruleOverride: $('ruleOverride').value,
     keepLogs: $('keepLogs').checked,
+    approvedOpponents: $('approvedOpponents').value,
   });
   $('saved').textContent = 'Saved.';
 }
@@ -49,9 +60,16 @@ for (const id of [
   'thinkSeconds',
   'ruleOverride',
   'keepLogs',
+  'approvedOpponents',
 ]) {
   $(id).addEventListener('change', save);
 }
+let typing = null;
+$('approvedOpponents').addEventListener('input', () => {
+  countApproved();
+  clearTimeout(typing);
+  typing = setTimeout(save, 600);
+});
 
 $('download').addEventListener('click', async () => {
   const { [LOG_KEY]: logs = [] } = await chrome.storage.local.get(LOG_KEY);

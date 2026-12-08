@@ -13,6 +13,7 @@
 
       Query: size=9x9 rule=none|pie|swap mode=Training|Normal|Arena seat=1|2
       confirm=0|1 swapStyle=players|discs archive=0|1 spectator=0|1
+      opponent=NAME (the other seat's username)
     -->
     <style>
       body {
@@ -84,6 +85,8 @@
           1: { color: 'ff0000', name: 'Seat one' },
           2: { color: 'ffff00', name: 'Seat two' },
         };
+        if (q.get('opponent'))
+          players[me === '1' ? 2 : 1].name = q.get('opponent');
         const heights = Array(cols).fill(0);
         let plies = 0;
         let pending = null; // a disc waiting for confirmation
