@@ -71,6 +71,8 @@ search can be measured against the search without it in one binary:
 | `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest                                                   |
 | `threads`      | 1       | search threads sharing one hash table (see below)                                                                     |
 | `endgame`      | auto    | prove the position first with this many empty cells or fewer: a number, `auto` (each size's own) or `off` (see below) |
+| `tm`           | on      | smart use of the clock: more time on hard moves, less on settled ones ([Time manager](./time-manager.md))             |
+| `tm-base`      | 90      | with `tm`, the share of the soft limit (percent) after which a move of normal difficulty starts no new iteration      |
 
 `classic` is the search before issue #22: every option off. A test checks
 that it searches exactly the same nodes and finds the same moves and scores
