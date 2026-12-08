@@ -222,6 +222,9 @@ pub struct Choice {
 pub fn choose_action(engine: &mut Engine, game: &Game, limits: Limits) -> Choice {
     engine.ponder_stop();
     let b = &game.board;
+    if let Some(c) = table_action(engine, game) {
+        return c;
+    }
     if let Some(c) = book_action(engine, game) {
         return c;
     }
@@ -289,6 +292,66 @@ pub fn book_action(engine: &Engine, game: &Game) -> Option<Choice> {
     })
 }
 
+/// The swap table's answer for the seat to act, if the engine has a table
+/// that covers the position: the pie or swap decision, from measured
+/// self-play results (and the calibrated book score), and the first player's
+/// opening discs. A proven book result is left to the book.
+pub fn table_action(engine: &Engine, game: &Game) -> Option<Choice> {
+    let table = engine.swap_table()?;
+    let b = &game.board;
+    if game.outcome().is_some() || game.rule == OpeningRule::Standard {
+        return None;
+    }
+    if game.decision_pending() {
+        let book = engine.book().and_then(|bk| bk.probe(b));
+        if book.is_some_and(|m| m.score.is_proven()) {
+            return None;
+        }
+        let red_eval = book.map(|m| crate::swaptable::red_eval_of_book(m.score, b.plies()));
+        let red = table.red_score(b, red_eval)?;
+        let action = if red > 0.5 {
+            Action::Swap
+        } else {
+            Action::Keep
+        };
+        let games = table.measured(b).map(|m| m.games).unwrap_or(0);
+        return Some(Choice {
+            action,
+            info: None,
+            note: format!(
+                "swap table: Red expects {:.1}% here ({games} measured games), so {}",
+                100.0 * red,
+                if action == Action::Swap {
+                    "switching to Red"
+                } else {
+                    "keeping Yellow"
+                }
+            ),
+        });
+    }
+    let plies = b.plies() as usize;
+    if plies >= game.rule.opening_drops() as usize {
+        return None;
+    }
+    let plan = table.opening(b.geometry(), game.rule)?;
+    let prefix = Board::from_moves(b.geometry(), &plan[..plies]).ok()?;
+    let col = if prefix.hash() == b.hash() {
+        plan[plies]
+    } else if prefix.mirrored().hash() == b.hash() {
+        b.geometry().cols - 1 - plan[plies]
+    } else {
+        return None;
+    };
+    Some(Choice {
+        action: Action::Drop(col),
+        info: None,
+        note: format!(
+            "swap table: opening {} is the closest to an even game",
+            crate::swaptable::show_list(plan)
+        ),
+    })
+}
+
 /// Switch exactly when Yellow (the side to move at the decision) is worse off.
 pub fn swap_for(yellow: BookScore) -> Action {
     match yellow {
@@ -304,10 +367,17 @@ pub fn swap_for(yellow: BookScore) -> Action {
 pub fn decide_swap(engine: &mut Engine, b: &Board, limits: Limits) -> Choice {
     let info = engine.search(b, limits);
     let yellow_score = info.score;
-    let action = if yellow_score < 0 {
-        Action::Swap
-    } else {
-        Action::Keep
+    // With a swap table, the calibrated search score (and any measured games)
+    // decide; a proven result is exact either way.
+    let red = engine
+        .swap_table()
+        .filter(|_| !crate::search::is_mate_score(yellow_score))
+        .and_then(|t| t.red_score(b, Some(-yellow_score)));
+    let action = match red {
+        Some(r) if r > 0.5 => Action::Swap,
+        Some(_) => Action::Keep,
+        None if yellow_score < 0 => Action::Swap,
+        None => Action::Keep,
     };
     let note = format!(
         "position scores {} for Yellow, so {}",

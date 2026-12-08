@@ -437,7 +437,7 @@ pub fn play_match(
 }
 
 /// Settings for [`play_match_parallel`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct MatchConfig {
     pub geo: Geometry,
     pub rule: OpeningRule,
@@ -445,6 +445,9 @@ pub struct MatchConfig {
     /// Pairs to play, or the most to play with an SPRT.
     pub pairs: u32,
     pub random_plies: u32,
+    /// Fixed openings to cycle through instead of random ones (pair `i`
+    /// plays `openings[i % len]`). Empty means random openings.
+    pub openings: Vec<Vec<usize>>,
     pub seed: u64,
     pub threads: usize,
     /// Stop as soon as this test decides.
@@ -479,7 +482,13 @@ where
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::mpsc;
 
-    let openings = match_openings(cfg.geo, cfg.pairs, cfg.random_plies, cfg.seed);
+    let openings = if cfg.openings.is_empty() {
+        match_openings(cfg.geo, cfg.pairs, cfg.random_plies, cfg.seed)
+    } else {
+        (0..cfg.pairs as usize)
+            .map(|i| cfg.openings[i % cfg.openings.len()].clone())
+            .collect()
+    };
     let next = AtomicU32::new(0);
     let stop = AtomicBool::new(false);
     let threads = cfg.threads.clamp(1, cfg.pairs.max(1) as usize);

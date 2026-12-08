@@ -48,27 +48,34 @@ second player swapped, took Red, and won.
 
 ## How the engine decides
 
-- **As the second player** it switches colours exactly when Yellow is worse
-  off: when the [opening book](../opening-book/overview.mdx) or, past the
-  book, the search scores the position below zero for Yellow.
-- **As the first player** under pie or swap it picks the opening discs that
-  leave the position closest to even, because the opponent will take
-  whichever colour is better.
+Both choices come from the [swap table](../opening-book/swap-table.md): the
+results of every decision position played out hundreds of times.
 
-The book holds the first player's chosen openings for every size:
+- **As the second player** it switches colours exactly when Red is expected
+  to score more than half from the position. Where the
+  [opening book](../opening-book/overview.mdx) has solved the position, the
+  proven result decides instead.
+- **As the first player** under pie or swap it plays the opening where it
+  scored best whichever colour the opponent took, because the opponent will
+  take whichever colour is better.
 
-| Size  | Pie opening     | Swap opening          |
-| ----- | --------------- | --------------------- |
-| 6x7   | 3 (+5 for Red)  | 1,1,2 (a proven draw) |
-| 8x9   | 4 (-2 for Red)  | 1,1,2 (+0 for Red)    |
-| 9x8   | 1 (-9 for Red)  | 2,7,2 (+0 for Red)    |
-| 9x9   | 5 (-11 for Red) | 2,2,5 (-2 for Red)    |
-| 10x10 | 2 (-14 for Red) | 2,3,2 (+6 for Red)    |
+| Size  | Pie opening | Swap opening          | Red's expected score  |
+| ----- | ----------- | --------------------- | --------------------- |
+| 6x7   | 5           | 1,1,2 (a proven draw) | 8% (pie)              |
+| 8x9   | 4 (book)    | 1,1,2 (book)          | from the book         |
+| 9x8   | 1 (book)    | 2,7,2 (book)          | from the book         |
+| 9x9   | 8           | 9,1,3                 | 59% (pie), 48% (swap) |
+| 10x10 | 6           | 6,10,6                | 52% (pie), 49% (swap) |
+
+On 8x9 and 9x8 the table's own openings did worse than the book's (on 8x9
+against the current engine, on 9x8 against an engine without the book), so
+the book still picks them there; the table still makes the switch decision.
 
 <Board
   size="9x9"
-  moves="2,2,5"
-  caption="The engine's swap opening on 9x9: about as even as it can find."
+  moves="9,1,3"
+  caption="The engine's swap opening on 9x9: the closest to an even game it measured."
 />
 
-Run `c4 book info` to print these from the book built into your binary.
+Run `c4 swap info --size 9x9 --rule swap` to see the table's choice, and
+`c4 book info` for the book's.

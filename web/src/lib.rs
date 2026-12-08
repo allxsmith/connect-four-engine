@@ -223,6 +223,8 @@ fn with_engine<T>(geo: Geometry, f: impl FnOnce(&mut Engine) -> T) -> T {
         let engine = slot.get_or_insert_with(|| {
             let mut e = Engine::new(geo, c4engine::EvalWeights::tuned(geo), HASH_MB);
             e.set_book(Some(Book::builtin()));
+            // Measured pie and swap results: the switch and the opening.
+            e.set_swap_table(Some(c4engine::swaptable::SwapTable::builtin()));
             // The size's built-in network where it has one (9x9, 10x10).
             e.set_eval(c4engine::search::EvalKind::Net);
             // `ponder` searches the opponent's position (every reply).

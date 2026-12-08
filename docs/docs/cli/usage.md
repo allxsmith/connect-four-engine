@@ -42,6 +42,13 @@ USAGE:
   c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
                 [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
+  c4 swap measure --size 9x9 --rule swap --state PATH [--games 32] [--nodes 40000]
+                [--opponent nobook|book] [--select all|close:K|abs:S|top:K]
+                [--rank-with PATH[,PATH...]]
+                [--moves 2,2,5/1,1,2] [--threads N] [--hash 16]
+  c4 swap build --state PATH[,PATH...] [--out engine/book/swap.txt] [--book PATH]
+                [--book-opening 8x9:pie,8x9:swap]
+  c4 swap info  [--table PATH] [--size 9x9] [--rule swap]
   c4 --version
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
@@ -65,8 +72,12 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   buckets and the endgame solver),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
-  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder and
-  --b-ponder set each side's.
+  --swap-table builtin|none|PATH (measured pie and swap results that decide
+  the switch and the first player's opening; the built-in one by default).
+  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder,
+  --b-ponder, --a-swap-table and --b-swap-table set each side's, and
+  --openings FILE plays the openings in FILE (one move list per line) in turn
+  instead of random ones.
 
 Matches use every core unless --threads says otherwise (half the cores when
 a side ponders, which needs --time or --clock), and play the same
