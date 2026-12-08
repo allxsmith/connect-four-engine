@@ -60,6 +60,15 @@ and so does any doubt about the board or a click that didn't register. Auto
 is for Training tables only: at a rated table the **Auto** button stays
 greyed out, even against an approved opponent.
 
+## Thinking on the opponent's time
+
+While the helper is on at a table and it is your opponent's turn, the engine
+keeps searching their position, so when your turn comes its suggestion goes
+deeper on the same clock ([Pondering](../how-it-works/pondering.md)). It
+thinks only while the helper is switched on for that game and only on their
+turn, and stops when your turn starts, the game ends or you switch the helper
+off. Untick **Think on the opponent's time** in the options to turn it off.
+
 ## Rated games against approved opponents
 
 Out of the box the helper stays off in every rated game. To use it in rated

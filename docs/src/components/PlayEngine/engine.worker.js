@@ -4,6 +4,11 @@
 //
 // Messages in: { id, cmd } with a text command (see web/src/lib.rs).
 // Messages out: { id, result } with the parsed JSON answer, or { id, error }.
+//
+// Pondering: { ponder: 'SIZE RULE ACTIONS...' } (no id, no answer) starts
+// thinking on the player's time, in short `ponder` slices with the event
+// loop free in between, until the next command or { ponder: null }. The
+// engine's next `think` starts from what pondering found.
 
 // webpack emits the module as a hashed asset and gives back its address.
 const wasmUrl = new URL('./wasm/c4web.wasm', import.meta.url);
@@ -54,7 +59,43 @@ function call(x, cmd) {
   return decoder.decode(new Uint8Array(x.memory.buffer, x.c4_output(), len));
 }
 
+const SLICE_MS = 250;
+const PONDER_CAP_MS = 5 * 60 * 1000;
+let pondering = null; // { game, until }
+let ponderLoop = null;
+
+async function ponder() {
+  while (pondering) {
+    await new Promise((r) => setTimeout(r, 0)); // let commands in
+    const p = pondering;
+    if (!p || performance.now() > p.until) break;
+    try {
+      const x = await load();
+      if (pondering !== p) continue;
+      const [size, rule, ...actions] = p.game.split(' ');
+      const res = JSON.parse(
+        call(x, ['ponder', size, rule, SLICE_MS, ...actions].join(' '))
+      );
+      if (!res.ok || !res.pondering || res.solved) break;
+    } catch {
+      break;
+    }
+  }
+  pondering = null;
+  ponderLoop = null;
+}
+
 self.onmessage = async (event) => {
+  if ('ponder' in event.data) {
+    const game = event.data.ponder;
+    pondering =
+      typeof game === 'string' && game
+        ? { game, until: performance.now() + PONDER_CAP_MS }
+        : null;
+    if (pondering && !ponderLoop) ponderLoop = ponder();
+    return;
+  }
+  pondering = null; // a command: the engine's own turn, or the board changed
   const { id, cmd } = event.data;
   try {
     const x = await load();

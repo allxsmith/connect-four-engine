@@ -62,11 +62,17 @@ Board (React)  ── "think 9x9 swap 1000 5 5 4" ──▶  Web Worker
   [BGA extension](./bga-extension.md) uses it). `analyse SIZE MS DROPS...`
   searches the board after those drops, with no book, and gives the best
   column, the score, a proven result if there is one, and the side to move's
-  chance of winning (the extension's game review uses it). Actions are
-  columns from 1, or `swap` and `keep` for the colour decision. The page keeps the game; the engine checks every action.
+  chance of winning (the extension's game review uses it).
+  `ponder SIZE RULE MS ACTIONS...` thinks on the other player's time for one
+  short slice, carrying on from the last slice
+  ([Pondering](../how-it-works/pondering.md)). Actions are columns from 1, or
+  `swap` and `keep` for the colour decision. The page keeps the game; the
+  engine checks every action.
 - **A web worker** runs the module, so the page stays responsive while the
   engine searches. The engine and its transposition table live as long as the
-  worker, so searches in one game build on each other. Starting a new game or
+  worker, so searches in one game build on each other. While it is your
+  turn the worker ponders in 250 ms slices, and stops as soon as the page
+  sends another command. Starting a new game or
   taking back a move during a search ends the worker and starts a fresh one,
   which is the only way to stop a search early.
 - **The clock.** `std::time::Instant` does not work in WebAssembly, which has

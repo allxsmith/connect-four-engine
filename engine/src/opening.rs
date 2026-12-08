@@ -216,7 +216,11 @@ pub struct Choice {
 ///
 /// The engine's opening book, if it has one, is consulted first: for the
 /// switch decision, for the first player's opening discs, and for moves.
+///
+/// A ponder search the engine is running stops first (see
+/// [`Engine::ponder_start`]).
 pub fn choose_action(engine: &mut Engine, game: &Game, limits: Limits) -> Choice {
+    engine.ponder_stop();
     let b = &game.board;
     if let Some(c) = book_action(engine, game) {
         return c;

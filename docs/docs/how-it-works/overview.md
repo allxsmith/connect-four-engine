@@ -5,7 +5,8 @@ description: The engine's parts, where each lives in the code, and why it is wri
 
 The engine is a classic game-tree searcher: fast bitboards, an alpha-beta
 search, an evaluation for positions it cannot search to the end, an opening
-book for the start of the game, and a time manager for clocks.
+book for the start of the game, a time manager for clocks, and pondering to
+think on the opponent's time.
 
 | Part                 | Code                                                                 | Page                                           |
 | -------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
@@ -16,6 +17,7 @@ book for the start of the game, and a time manager for clocks.
 | Opening rules        | `engine/src/opening.rs`                                              | [Opening rules](../variants/opening-rules.mdx) |
 | Opening book         | `engine/src/book.rs`, `engine/src/bookgen.rs`, `engine/book/`        | [Opening book](../opening-book/overview.mdx)   |
 | Time manager         | `engine/src/clock.rs`                                                | [Time manager](./time-manager.md)              |
+| Pondering            | `engine/src/search.rs`                                               | [Pondering](./pondering.md)                    |
 | Tuning               | `engine/src/tune.rs`, `engine/src/spsa.rs`, `engine/src/selfplay.rs` | [Self-play tuning](./tuning.md)                |
 | CLI                  | `engine/src/main.rs`                                                 | [CLI](../cli/overview.md)                      |
 

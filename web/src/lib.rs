@@ -32,6 +32,13 @@
 //!   (`win`, from 0 to 1) with the result when it is proven. A finished board
 //!   answers at once with `over`. The BGA extension's post-game review runs
 //!   it on every position of a game.
+//! * `ponder SIZE RULE MS [ACTIONS...]`: think on the opponent's time. The
+//!   game is at the opponent's turn; the engine searches it for at most `MS`
+//!   milliseconds into its transposition table and answers how deep it got.
+//!   Calls on the same position continue one another, so the caller (the
+//!   BGA extension's service worker) runs it in short slices and stays free
+//!   to answer other commands in between. The next `think` or `clock`
+//!   starts from what pondering found.
 //! * `new`: forget earlier searches (a new game).
 //! * `version`: the engine version and the book's size.
 //!
@@ -41,7 +48,7 @@
 use c4engine::clock::Clock;
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::is_mate_score;
-use c4engine::search::{describe_score, Engine, Limits};
+use c4engine::search::{describe_score, Engine, Limits, PonderMode};
 use c4engine::{Board, Book, Color, Geometry};
 use std::cell::RefCell;
 use std::fmt::Write;
@@ -138,6 +145,28 @@ fn dispatch(cmd: &str) -> Result<String, String> {
             let (board, ms) = board_from(&words[1..])?;
             Ok(analyse_json(&board, ms))
         }
+        Some("ponder") => {
+            let (game, ms) = game_from(&words[1..], true)?;
+            if game.outcome().is_some() {
+                return Err("the game is over".into());
+            }
+            let limits = Limits {
+                time: Some(Duration::from_millis(ms)),
+                ..Default::default()
+            };
+            let geo = game.board.geometry();
+            let info = with_engine(geo, |e| e.ponder_slice(&game.board, limits));
+            Ok(match info {
+                Some(i) => format!(
+                    "{{\"ok\":true,\"pondering\":true,\"depth\":{},\"nodes\":{},\"ms\":{},\"solved\":{}}}",
+                    i.depth,
+                    i.nodes,
+                    i.elapsed.as_millis(),
+                    i.solved
+                ),
+                None => "{\"ok\":true,\"pondering\":false}".to_string(),
+            })
+        }
         Some("new") => {
             with_engine(Geometry::classic(), |e| e.clear());
             Ok("{\"ok\":true}".into())
@@ -196,6 +225,8 @@ fn with_engine<T>(geo: Geometry, f: impl FnOnce(&mut Engine) -> T) -> T {
             e.set_book(Some(Book::builtin()));
             // The size's built-in network where it has one (9x9, 10x10).
             e.set_eval(c4engine::search::EvalKind::Net);
+            // `ponder` searches the opponent's position (every reply).
+            e.set_ponder(PonderMode::On);
             e
         });
         f(engine)
@@ -535,6 +566,33 @@ mod tests {
             let s = run(cmd);
             assert!(s.starts_with("{\"ok\":false,\"error\":"), "{cmd}: {s}");
         }
+    }
+
+    #[test]
+    fn ponder_slices_continue_and_feed_the_next_search() {
+        run("new");
+        // Opponent (Yellow) to move after 1 drop on 9x9 with no opening rule.
+        let a = run("ponder 9x9 none 40 5 4 5 4 6");
+        assert!(a.contains("\"pondering\":true"), "{a}");
+        let depth = |s: &str| -> u32 {
+            s.split("\"depth\":")
+                .nth(1)
+                .and_then(|t| t.split(',').next())
+                .and_then(|t| t.parse().ok())
+                .expect("depth")
+        };
+        let mut last = depth(&a);
+        for _ in 0..3 {
+            let b = run("ponder 9x9 none 40 5 4 5 4 6");
+            let d = depth(&b);
+            assert!(d >= last, "slices go no shallower: {last} then {d}");
+            last = d;
+        }
+        let t = run("think 9x9 none 50 5 4 5 4 6 6");
+        assert!(t.starts_with("{\"ok\":true,\"action\":"), "{t}");
+        let over = run("ponder 6x7 none 20 1 2 1 2 1 2 1");
+        assert!(over.starts_with("{\"ok\":false"), "{over}");
+        assert!(run("ponder 9x9 none soon").starts_with("{\"ok\":false"));
     }
 
     #[test]

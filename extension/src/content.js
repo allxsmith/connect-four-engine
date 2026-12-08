@@ -34,6 +34,7 @@
     keepLogs: true,
     approvedOpponents: '',
     reviewSeconds: 0.5,
+    ponder: true,
   };
   const PLAY_STATES = new Set(['playerTurn', 'playerTurnOrSwap']);
   // This project's practice board (connect4.allxsmith.com/practice and its
@@ -56,6 +57,7 @@
   let played = null; // {key, at, action, confirmed}
   let problem = null; // {text, since}
   let engineTable = null;
+  let pondering = null; // the game the engine is pondering, if any
 
   chrome.storage.sync.get(DEFAULTS).then((s) => {
     settings = { ...DEFAULTS, ...s };
@@ -218,16 +220,19 @@
       table.mode = 'suggest';
       suggestion = null;
       request = null;
+      stopPonder();
       logEvent({ off: true, why: g.label });
     }
     if (g.rated && table.mode === 'auto') table.mode = 'suggest';
     if (table.review) {
       // The review has the badge; the game is over.
+      stopPonder();
       clearMarks();
       render();
       return;
     }
     if (!g.ok || !table.on) {
+      stopPonder();
       clearMarks();
       render();
       return;
@@ -245,6 +250,7 @@
     noteGameSize(pos);
 
     if (s.stateName === 'gameEnd') {
+      stopPonder();
       table.status = 'Game over';
       suggestion = null;
       clearMarks();
@@ -277,9 +283,13 @@
     if (!ourTurn) {
       table.status = g.analysis ? 'Replay' : 'Waiting for your opponent';
       suggestion = null;
+      // Think on the opponent's time: only in a game, with the helper on.
+      if (g.analysis) stopPonder();
+      else startPonder(pos);
       clearMarks();
       return render();
     }
+    stopPonder();
 
     const key = C.positionKey(pos) + (g.analysis ? '|a' : '');
     if (suggestion && suggestion.key === key) {
@@ -339,6 +349,7 @@
   }
 
   function newTable(s) {
+    stopPonder();
     table = {
       id: s.tableId,
       on: false,
@@ -358,7 +369,26 @@
     problem = null;
   }
 
+  // ---------- pondering ----------
+
+  /** Ask the engine to think on the opponent's time in this position. */
+  function startPonder(pos) {
+    if (settings.ponder === false) return stopPonder();
+    const game = `${pos.size} ${pos.rule} ${pos.actions.join(' ')}`.trim();
+    if (pondering === game) return;
+    pondering = game;
+    chrome.runtime.sendMessage({ type: 'ponder', game }).catch(() => {});
+  }
+
+  function stopPonder() {
+    if (!pondering) return;
+    pondering = null;
+    chrome.runtime.sendMessage({ type: 'ponder-stop' }).catch(() => {});
+  }
+
   async function engine(cmd) {
+    // The worker stops pondering itself when a command comes in.
+    pondering = null;
     const res = await chrome.runtime.sendMessage({ type: 'engine', cmd });
     if (!res || !res.ok)
       throw new Error((res && res.error) || 'no answer from the engine');
@@ -1130,6 +1160,7 @@
   }
 
   function switchOff() {
+    stopPonder();
     table.on = false;
     table.mode = 'suggest';
     suggestion = null;

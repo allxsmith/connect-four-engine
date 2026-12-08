@@ -25,6 +25,20 @@ impl From<Clock> for Timing {
     }
 }
 
+impl Timing {
+    /// True when moves are limited by time (a clock, or a time limit with no
+    /// node or depth limit). Only then do engines ponder in a game: with node
+    /// or depth limits, games stay exactly reproducible.
+    pub fn is_timed(&self) -> bool {
+        match self {
+            Timing::Clock(_) => true,
+            Timing::Fixed(l) => {
+                (l.time.is_some() || l.soft.is_some()) && l.nodes.is_none() && l.depth.is_none()
+            }
+        }
+    }
+}
+
 /// Small, dependency-free xorshift generator for reproducible random openings.
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
@@ -89,6 +103,8 @@ pub fn random_opening(geo: Geometry, n: u32, rng: &mut Rng) -> Vec<usize> {
 /// Play one game. `engines[0]` sits in the first seat (starts as Red).
 /// `forced_opening` drops are played first, in place of the opener's own choice.
 /// With a clock, each seat has its own; a seat that runs out of time loses.
+/// In timed games an engine with pondering on ([`Engine::set_ponder`])
+/// thinks on its opponent's time, on a second thread.
 pub fn play_game(
     engines: [&mut Engine; 2],
     geo: Geometry,
@@ -134,7 +150,12 @@ pub fn play_game(
         }
         game.apply(choice.action)
             .expect("engine chose a legal action");
+        if timing.is_timed() && game.outcome().is_none() {
+            engine.ponder_start(&game.board);
+        }
     }
+    a.ponder_stop();
+    b.ponder_stop();
     GameRecord {
         outcome: match flagged {
             Some(seat) => Outcome::Win(seat.other()),

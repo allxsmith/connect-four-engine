@@ -20,6 +20,93 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Thinking on the opponent's time (pondering). After the engine moves, it
+/// keeps searching while the opponent thinks, into the same transposition
+/// table, so its next search starts from deeper results. See
+/// [`Engine::ponder_start`] and [`Engine::ponder_slice`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PonderMode {
+    /// No pondering (the library default).
+    #[default]
+    Off,
+    /// Search the opponent's position itself, which covers every reply.
+    On,
+    /// Search the position after the reply the engine expects (the best
+    /// move its table holds for the opponent), deeper but on one line only.
+    Predict,
+    /// Rank the opponent's replies with a short search, then deepen the
+    /// positions after the best few in turn, so the engine is ready for
+    /// more than one reply.
+    Wide,
+}
+
+/// With [`PonderMode::Wide`]: the depth the replies are ranked at, and how
+/// many of them are searched further. (The browser's slices search the
+/// opponent's position as [`PonderMode::On`] does.)
+#[cfg(not(target_arch = "wasm32"))]
+const WIDE_RANK_DEPTH: u32 = 6;
+pub const WIDE_REPLIES: usize = 3;
+
+impl PonderMode {
+    /// `off`, `on` or `predict`.
+    pub fn parse(s: &str) -> Result<PonderMode, String> {
+        match s {
+            "off" | "0" | "false" | "no" => Ok(PonderMode::Off),
+            "on" | "1" | "true" | "yes" | "reply" => Ok(PonderMode::On),
+            "predict" => Ok(PonderMode::Predict),
+            "wide" => Ok(PonderMode::Wide),
+            _ => Err(format!(
+                "--ponder takes off, on, predict or wide, not '{s}'"
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for PonderMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            PonderMode::Off => "off",
+            PonderMode::On => "on",
+            PonderMode::Predict => "predict",
+            PonderMode::Wide => "wide",
+        })
+    }
+}
+
+/// What pondering has done since the engine was made or last cleared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PonderStats {
+    /// Times the engine pondered (each opponent turn, or each slice in the browser).
+    pub ponders: u64,
+    /// Nodes searched while pondering.
+    pub nodes: u64,
+    /// With [`PonderMode::Predict`] or [`PonderMode::Wide`]: searches that
+    /// started on a position the ponder had searched.
+    pub hits: u64,
+    /// The same, for searches that started anywhere else.
+    pub misses: u64,
+}
+
+/// What a ponder thread hands back: its engine (to reuse next time), what
+/// its search found, and the positions it searched with a full window.
+#[cfg(not(target_arch = "wasm32"))]
+type PonderResult = (Box<Engine>, SearchInfo, Vec<u64>);
+
+/// A ponder search running on its own thread.
+#[cfg(not(target_arch = "wasm32"))]
+struct PonderJob {
+    abort: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<PonderResult>>,
+}
+
+/// An engine dropped while it ponders tells the ponder thread to stop.
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for PonderJob {
+    fn drop(&mut self) {
+        self.abort.store(true, Relaxed);
+    }
+}
+
 /// Score of a win on the next ply is `MATE - (plies + 1)`: wins are scored by
 /// the absolute ply they happen on, so they are stable in the transposition table.
 pub const MATE: i32 = 1_000_000;
@@ -305,6 +392,29 @@ pub struct Engine {
     root_filter: Option<Vec<usize>>,
     /// Which evaluation scores positions (see [`EvalKind`]).
     eval_kind: EvalKind,
+    /// Whether and how the engine thinks on the opponent's time.
+    ponder_mode: PonderMode,
+    /// The running ponder search (native builds; the browser uses slices).
+    #[cfg(not(target_arch = "wasm32"))]
+    ponder_job: Option<PonderJob>,
+    /// The engine that ponders, kept between turns.
+    #[cfg(not(target_arch = "wasm32"))]
+    ponder_engine: Option<Box<Engine>>,
+    /// The position the last ponder searched, and the depth it reached.
+    ponder_target: Option<(u64, u32)>,
+    /// The positions the last ponder searched for our next move (for the
+    /// hit counts).
+    ponder_covered: Vec<u64>,
+    ponder_stats: PonderStats,
+    /// The next search keeps the table's age, so what pondering stored is
+    /// not the first thing to be replaced.
+    keep_age: bool,
+    /// The first iteration's depth (a ponder slice picks up where the last
+    /// one stopped).
+    start_depth: u32,
+    /// The next search uses all of its time limit: a ponder slice does not
+    /// stop early to save time for later moves.
+    full_slice: bool,
 }
 
 /// The evaluation an engine plays with.
@@ -371,6 +481,17 @@ impl Engine {
             solver: None,
             root_filter: None,
             eval_kind: EvalKind::Classic,
+            ponder_mode: PonderMode::Off,
+            #[cfg(not(target_arch = "wasm32"))]
+            ponder_job: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            ponder_engine: None,
+            ponder_target: None,
+            ponder_covered: Vec::new(),
+            ponder_stats: PonderStats::default(),
+            keep_age: false,
+            start_depth: 1,
+            full_slice: false,
         }
     }
 
@@ -429,6 +550,10 @@ impl Engine {
 
     /// Forget everything learned in earlier searches.
     pub fn clear(&mut self) {
+        self.ponder_stop();
+        self.ponder_target = None;
+        self.ponder_stats = PonderStats::default();
+        self.keep_age = false;
         self.tt.clear();
         self.history = [[0; MAX_COLS]; 2];
         self.killers.iter_mut().for_each(|k| *k = [NO_MOVE; 2]);
@@ -462,6 +587,16 @@ impl Engine {
 
     /// Find the best move for the side to move.
     pub fn search(&mut self, board: &Board, limits: Limits) -> SearchInfo {
+        self.ponder_stop();
+        self.ponder_target = None;
+        let covered = std::mem::take(&mut self.ponder_covered);
+        if !covered.is_empty() {
+            if covered.contains(&board.hash()) {
+                self.ponder_stats.hits += 1;
+            } else {
+                self.ponder_stats.misses += 1;
+            }
+        }
         let start = Instant::now();
         self.ensure_geometry(board.geometry());
         let endgame = self.endgame(board, &limits);
@@ -567,7 +702,9 @@ impl Engine {
         }
         let abort = Arc::new(AtomicBool::new(false));
         let mut helpers = std::mem::take(&mut self.helpers);
-        self.tt.new_search();
+        if !std::mem::take(&mut self.keep_age) {
+            self.tt.new_search();
+        }
         self.own_age = false;
         let mut info = std::thread::scope(|s| {
             for h in helpers.iter_mut() {
@@ -593,7 +730,7 @@ impl Engine {
     fn search_thread(&mut self, board: &Board, limits: Limits) -> SearchInfo {
         let start = Instant::now();
         self.ensure_geometry(board.geometry());
-        if self.own_age {
+        if self.own_age && !std::mem::take(&mut self.keep_age) {
             self.tt.new_search();
         }
         for side in self.history.iter_mut() {
@@ -651,7 +788,9 @@ impl Engine {
         root_moves.sort_by_key(|&c| (2 * c as i32 - (geo.cols as i32 - 1)).abs());
         info.best_move = Some(root_moves[0]);
 
-        for depth in 1..=max_depth {
+        let first = std::mem::replace(&mut self.start_depth, 1).clamp(1, max_depth);
+        let full_slice = std::mem::take(&mut self.full_slice);
+        for depth in first..=max_depth {
             let depth = (depth + self.depth_offset).min(max_depth);
             let (score, mv, complete) = self.aspiration(board, depth, &mut root_moves, &info);
             if !complete {
@@ -688,7 +827,7 @@ impl Engine {
                 info.solved = true;
                 break;
             }
-            if limits.depth.is_none() {
+            if limits.depth.is_none() && !full_slice {
                 // The next iteration usually costs a few times this one.
                 let stop_at = match (limits.soft, limits.time) {
                     (Some(s), _) => Some(s.as_secs_f64() * 0.6),
@@ -1034,5 +1173,242 @@ impl Engine {
     /// Positive = side to move wins, 0 = draw, negative = loses.
     pub fn solve(&mut self, board: &Board) -> SearchInfo {
         self.search(board, Limits::solve())
+    }
+}
+
+/// Thinking on the opponent's time.
+///
+/// Native builds ponder on a background thread: [`Engine::ponder_start`]
+/// right after the engine's move, and the engine's next search stops it
+/// first. The browser has no threads, so the WebAssembly build calls
+/// [`Engine::ponder_slice`] again and again in short slices, letting other
+/// messages through between them. Either way the ponder search writes into
+/// the engine's own transposition table, and the next search reads its
+/// results: when the opponent plays the reply it looked at most, the engine
+/// starts several plies deeper.
+impl Engine {
+    /// Whether and how the engine ponders. The library default is
+    /// [`PonderMode::Off`]; the `c4` command line turns it on.
+    pub fn set_ponder(&mut self, mode: PonderMode) {
+        if mode == PonderMode::Off {
+            self.ponder_stop();
+        }
+        self.ponder_mode = mode;
+    }
+
+    pub fn ponder_mode(&self) -> PonderMode {
+        self.ponder_mode
+    }
+
+    pub fn ponder_stats(&self) -> PonderStats {
+        self.ponder_stats
+    }
+
+    /// True while a ponder search runs on its own thread.
+    pub fn is_pondering(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.ponder_job.is_some()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+    }
+
+    /// The position a ponder of `board` (the opponent to move) searches:
+    /// `board` itself, or with [`PonderMode::Predict`] the position after
+    /// the reply the table expects. `None` when there is nothing to ponder.
+    /// ([`PonderMode::Wide`] starts from `board` and picks its replies itself.)
+    pub fn ponder_target(&mut self, board: &Board) -> Option<Board> {
+        if self.ponder_mode == PonderMode::Off || board.is_over() {
+            return None;
+        }
+        self.ensure_geometry(board.geometry());
+        let mut target = *board;
+        if self.ponder_mode == PonderMode::Predict {
+            let predicted = self
+                .tt
+                .probe(board.hash())
+                .map(|e| e.best)
+                .filter(|&m| m != NO_MOVE && board.can_play(m as usize));
+            if let Some(m) = predicted {
+                target.play(m as usize);
+                if target.is_over() {
+                    return None; // the expected reply ends the game
+                }
+            }
+        }
+        Some(target)
+    }
+
+    /// Start pondering: WebAssembly has no threads, so this does nothing
+    /// there; the browser calls [`Engine::ponder_slice`] instead.
+    #[cfg(target_arch = "wasm32")]
+    pub fn ponder_start(&mut self, _board: &Board) {}
+
+    /// Start pondering on `board`, the position with the opponent to move
+    /// (the engine has just played), on a background thread. Does nothing
+    /// when pondering is off or the game is over. The search runs until
+    /// [`Engine::ponder_stop`], which the next [`Engine::search`] and
+    /// [`Engine::clear`] call first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn ponder_start(&mut self, board: &Board) {
+        self.ponder_stop();
+        let Some(target) = self.ponder_target(board) else {
+            return;
+        };
+        let mut p = self.take_ponder_engine();
+        let abort = Arc::new(AtomicBool::new(false));
+        p.abort = Some(Arc::clone(&abort));
+        self.ponder_target = Some((target.hash(), 0));
+        self.ponder_stats.ponders += 1;
+        let mode = self.ponder_mode;
+        let predicted = target.hash() != board.hash();
+        let handle = std::thread::Builder::new()
+            .name("c4-ponder".into())
+            .spawn(move || {
+                if mode == PonderMode::Wide {
+                    let (info, covered) = p.ponder_wide(&target);
+                    return (p, info, covered);
+                }
+                let info = p.search(&target, Limits::default());
+                let covered = if predicted {
+                    vec![target.hash()]
+                } else {
+                    vec![]
+                };
+                (p, info, covered)
+            })
+            .expect("start the ponder thread");
+        self.ponder_job = Some(PonderJob {
+            abort,
+            handle: Some(handle),
+        });
+    }
+
+    /// Stop pondering, if the engine is, and wait for the ponder thread.
+    /// Returns what the ponder search had reached.
+    pub fn ponder_stop(&mut self) -> Option<SearchInfo> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut job = self.ponder_job.take()?;
+            job.abort.store(true, Relaxed);
+            let (mut p, info, covered) = job.handle.take()?.join().ok()?;
+            p.abort = None;
+            self.ponder_covered = covered;
+            self.ponder_engine = Some(p);
+            self.ponder_stats.nodes += info.nodes;
+            if let Some((key, _)) = self.ponder_target {
+                self.ponder_target = Some((key, info.depth));
+            }
+            // Keep the table's age: the ponder search's entries count as
+            // this search's, so they are not the first to be replaced.
+            self.keep_age = true;
+            Some(info)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            None
+        }
+    }
+
+    /// Ponder on `board` (the opponent to move) for one slice of at most
+    /// `limits`, on this thread. Slices on the same position continue one
+    /// another: each starts at the depth the last one completed and keeps
+    /// the table's age. This is how the browser ponders; native code can
+    /// use it too. Returns `None` when there is nothing to ponder.
+    pub fn ponder_slice(&mut self, board: &Board, limits: Limits) -> Option<SearchInfo> {
+        self.ponder_stop();
+        let target = self.ponder_target(board)?;
+        let key = target.hash();
+        let mut depth = 0;
+        match self.ponder_target {
+            Some((k, d)) if k == key => {
+                depth = d;
+                self.keep_age = true;
+            }
+            _ => self.ponder_stats.ponders += 1,
+        }
+        self.start_depth = depth.max(1);
+        self.full_slice = true;
+        // Searching here must not count as a ponder hit or miss.
+        self.ponder_target = None;
+        let mut info = self.search(&target, limits);
+        self.full_slice = false;
+        self.ponder_stats.nodes += info.nodes;
+        // The depth pondering has completed on this position so far.
+        info.depth = info.depth.max(depth);
+        self.ponder_target = Some((key, info.depth));
+        self.keep_age = true;
+        Some(info)
+    }
+
+    /// The engine that ponders: the last one, if it still matches this
+    /// engine, or a new one sharing this engine's table.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_ponder_engine(&mut self) -> Box<Engine> {
+        // The endgame solver has its own budget and no stop signal: the
+        // ponder leaves it to the real search.
+        let options = SearchOptions {
+            endgame: 0,
+            ..self.options
+        };
+        if let Some(p) = self.ponder_engine.take() {
+            if Arc::ptr_eq(&p.tt, &self.tt)
+                && p.eval.geometry() == self.eval.geometry()
+                && p.eval.weights == self.eval.weights
+                && p.eval.net().map(Arc::as_ptr) == self.eval.net().map(Arc::as_ptr)
+                && p.options == options
+            {
+                return p;
+            }
+        }
+        let mut p = Engine::bare(self.eval.geometry(), self.eval.weights, 1);
+        p.eval.set_net(self.eval.net().cloned());
+        p.tt = Arc::clone(&self.tt);
+        p.options = options;
+        p.history = self.history;
+        Box::new(p)
+    }
+
+    /// [`PonderMode::Wide`]: rank the replies to `opp` with a short search
+    /// of each, then deepen the best [`WIDE_REPLIES`] one ply at a time in
+    /// turn, ranking them again after each round. Returns the deepest
+    /// round's last search and the positions it covered.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ponder_wide(&mut self, opp: &Board) -> (SearchInfo, Vec<u64>) {
+        let aborted = |e: &Engine| e.abort.as_ref().is_some_and(|a| a.load(Relaxed));
+        let mut replies: Vec<(i32, Board)> = vec![];
+        let mut last = self.search(opp, Limits::depth(1));
+        for c in opp.legal_moves() {
+            let mut b = *opp;
+            b.play(c);
+            if b.is_over() {
+                continue; // a reply that ends the game needs no answer
+            }
+            let info = self.search(&b, Limits::depth(WIDE_RANK_DEPTH));
+            if aborted(self) {
+                return (last, vec![]);
+            }
+            replies.push((-info.score, b));
+            last = info;
+        }
+        replies.sort_by_key(|r| std::cmp::Reverse(r.0));
+        replies.truncate(WIDE_REPLIES);
+        let covered: Vec<u64> = replies.iter().map(|r| r.1.hash()).collect();
+        let empties = opp.geometry().cells() as u32 - opp.plies();
+        for depth in WIDE_RANK_DEPTH + 1..empties {
+            for (score, b) in replies.iter_mut() {
+                let info = self.search(b, Limits::depth(depth));
+                if aborted(self) {
+                    return (last, covered);
+                }
+                *score = -info.score;
+                last = info;
+            }
+            replies.sort_by_key(|r| std::cmp::Reverse(r.0));
+        }
+        (last, covered)
     }
 }

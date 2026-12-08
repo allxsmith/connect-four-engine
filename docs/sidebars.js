@@ -27,6 +27,7 @@ const sidebars = {
     'how-it-works/evaluation',
     'how-it-works/neural-eval',
     'how-it-works/time-manager',
+    'how-it-works/pondering',
     'how-it-works/tuning',
     'how-it-works/testing',
   ],

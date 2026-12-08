@@ -3,8 +3,9 @@
 A Connect Four engine built to play every variant Board Game Arena (BGA)
 offers: all five board sizes (6x7, 8x9, 9x8, 9x9, 10x10) and the none, pie and
 swap opening rules. It is written in Rust with no dependencies: bitboards up
-to 10x10, alpha-beta search, an evaluation tuned by self-play, an opening book
-and a time manager for BGA clocks.
+to 10x10, alpha-beta search, an evaluation tuned by self-play, an opening book,
+a time manager for BGA clocks, and pondering (it keeps thinking on the
+opponent's time).
 
 **Play it in your browser** at
 [connect4.allxsmith.com/play](https://connect4.allxsmith.com/play): the same
