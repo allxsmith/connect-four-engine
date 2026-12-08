@@ -86,7 +86,12 @@ export default function PlayEngine() {
         if (gen !== genRef.current) return;
         setPos({ ...st, forMoves: moves.length });
         setError(null);
-        if (st.outcome || st.seatToAct === youAre) return;
+        if (st.outcome) return;
+        if (st.seatToAct === youAre) {
+          // Your turn: the engine thinks on your time.
+          client.ponder(`${size} ${rule} ${actions}`.trim());
+          return;
+        }
         setThinking(true);
         const t = await client.request(
           `think ${size} ${rule} ${msRef.current} ${actions}`

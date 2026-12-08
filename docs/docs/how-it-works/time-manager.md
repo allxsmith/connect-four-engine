@@ -22,6 +22,8 @@ plain number (`--clock 300`) means no increment.
   iterative deepening that it is unlikely to finish.
 - It has a **hard limit** that it always stops at, which keeps a reserve in
   the bank, so the engine cannot lose on time.
+- [Pondering](./pondering.md) does not change the budget: it makes the
+  search reach deeper inside it.
 - `--overhead` (seconds) is held back on every move for the browser and the
   network, for when the engine plays through a web page.
 

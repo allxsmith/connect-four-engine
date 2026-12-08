@@ -8,6 +8,7 @@ const DEFAULTS = {
   keepLogs: true,
   approvedOpponents: '',
   reviewSeconds: 0.5,
+  ponder: true,
 };
 const LOG_KEY = 'c4bgaLogs';
 
@@ -19,6 +20,7 @@ async function load() {
   $('startMode').value = s.startMode;
   $('thinkSeconds').value = s.thinkSeconds;
   $('reviewSeconds').value = s.reviewSeconds;
+  $('ponder').checked = s.ponder !== false;
   $('ruleOverride').value = s.ruleOverride;
   $('keepLogs').checked = !!s.keepLogs;
   $('approvedOpponents').value = s.approvedOpponents || '';
@@ -54,6 +56,7 @@ async function save() {
     startMode: $('startMode').value,
     thinkSeconds: secs,
     reviewSeconds: review,
+    ponder: $('ponder').checked,
     ruleOverride: $('ruleOverride').value,
     keepLogs: $('keepLogs').checked,
     approvedOpponents: $('approvedOpponents').value,
@@ -66,6 +69,7 @@ for (const id of [
   'startMode',
   'thinkSeconds',
   'reviewSeconds',
+  'ponder',
   'ruleOverride',
   'keepLogs',
   'approvedOpponents',

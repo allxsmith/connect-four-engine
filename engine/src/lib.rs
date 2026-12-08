@@ -38,7 +38,7 @@ pub use board::{Board, Color, Geometry};
 pub use book::{Book, BookMove, BookScore};
 pub use eval::{EvalWeights, Evaluator};
 pub use opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
-pub use search::{Engine, Limits, SearchInfo, MATE};
+pub use search::{Engine, Limits, PonderMode, SearchInfo, MATE};
 
 /// Count leaf positions `depth` plies ahead, stopping at won positions.
 /// The classic move-generator check: 6x7 gives 7, 49, 343, ... 823536 at depth 7.

@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { C4BGA, squaresAfter } from './helpers.mjs';
 import { loadEngine } from '../src/engine.js';
+import { createPonderer, ponderCmd, validPonderGame } from '../src/ponder.js';
 
 const fixture = JSON.parse(
   await readFile(new URL('./fixtures/replay-859387451.json', import.meta.url))
@@ -300,5 +301,95 @@ test(
       `clock ${pos.size} ${pos.rule} 30+5 ${pos.actions.join(' ')} keep`
     );
     assert.match(after.action, /^\d+$/);
+  }
+);
+
+test('ponder: commands and game strings', () => {
+  assert.equal(
+    ponderCmd('9x9 swap 5 5 4 keep 6', 250),
+    'ponder 9x9 swap 250 5 5 4 keep 6'
+  );
+  assert.equal(ponderCmd('6x7 none', 100), 'ponder 6x7 none 100');
+  assert.ok(validPonderGame('10x10 pie 6 swap 7'));
+  assert.ok(validPonderGame('6x7 none'));
+  assert.ok(!validPonderGame('6x7 none; new'));
+  assert.ok(!validPonderGame('think 6x7 none 9999'));
+  assert.ok(!validPonderGame(42));
+});
+
+test('ponder: slices run until stopped, and stop at once', async () => {
+  const cmds = [];
+  let depth = 0;
+  const fake = {
+    run(cmd) {
+      cmds.push(cmd);
+      return { ok: true, pondering: true, depth: ++depth, solved: false };
+    },
+  };
+  let pings = 0;
+  let clock = 0;
+  const p = createPonderer(async () => fake, {
+    sliceMs: 50,
+    keepAliveMs: 100,
+    keepAlive: () => pings++,
+    now: () => (clock += 30),
+  });
+  assert.equal(p.start('9x9 swap 5 5 4 keep'), true);
+  assert.equal(p.start('bad input'), false);
+  while (cmds.length < 5) await new Promise((r) => setTimeout(r, 0));
+  p.stop();
+  await p.idle();
+  const n = cmds.length;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(cmds.length, n, 'no slice after stop');
+  assert.ok(cmds.every((c) => c === 'ponder 9x9 swap 50 5 5 4 keep'));
+  assert.ok(pings >= 1, 'kept the worker alive');
+  assert.equal(p.active, false);
+});
+
+test('ponder: ends on its own at the cap, a solved position or an error', async () => {
+  let clock = 0;
+  const forever = { run: () => ({ ok: true, pondering: true, depth: 3 }) };
+  const capped = createPonderer(async () => forever, {
+    maxMs: 1000,
+    now: () => (clock += 100),
+  });
+  capped.start('6x7 none 4');
+  await capped.idle();
+  assert.equal(capped.active, false);
+  assert.ok(capped.stats.slices >= 1 && capped.stats.slices < 10);
+
+  const solved = createPonderer(async () => ({
+    run: () => ({ ok: true, pondering: true, depth: 9, solved: true }),
+  }));
+  solved.start('6x7 none 4');
+  await solved.idle();
+  assert.equal(solved.stats.slices, 1);
+
+  const broken = createPonderer(async () => ({
+    run: () => ({ ok: false, error: 'the game is over' }),
+  }));
+  broken.start('6x7 none 4');
+  await broken.idle();
+  assert.equal(broken.active, false);
+});
+
+test(
+  "engine: ponders the opponent's position, then answers from it",
+  { skip: !existsSync(wasmPath) && 'engine/c4web.wasm not built' },
+  async () => {
+    const engine = await loadEngine(await readFile(wasmPath));
+    engine.run('new');
+    // Red has just played its 7th disc; Yellow (the opponent) is to move.
+    const game = '9x9 none 5 4 5 4 6 6 3';
+    const p = createPonderer(async () => engine, { sliceMs: 60 });
+    p.start(game);
+    while (p.stats.slices < 4) await new Promise((r) => setTimeout(r, 0));
+    p.stop();
+    await p.idle();
+    assert.ok(p.stats.depth >= 4, `pondered to depth ${p.stats.depth}`);
+    const out = engine.run('think 9x9 none 100 5 4 5 4 6 6 3 7');
+    assert.equal(out.ok, true, out.error);
+    assert.match(out.action, /^\d+$/);
   }
 );

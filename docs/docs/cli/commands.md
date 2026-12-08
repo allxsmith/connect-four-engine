@@ -19,6 +19,10 @@ Type a column number to move, `swap` or `keep` when the opening rule asks,
 `hint` for the engine's suggestion, or `quit`. See
 [Play a first game](../getting-started/first-game.mdx).
 
+With `--time` or `--clock` the engine keeps thinking while you do
+([Pondering](../how-it-works/pondering.md)); `--no-ponder` switches that off,
+and `--ponder predict` or `--ponder wide` picks another way.
+
 ## analyze
 
 Search one position and print the best move, its score and the principal
@@ -100,6 +104,12 @@ features.
 ```
 
 `--clock` plays the match on clocks instead of a fixed time.
+
+`--a-ponder` and `--b-ponder` (or `--ponder` for both) let a side think on
+its opponent's time: `off` (the default in a match), `on`, `predict` or
+`wide`. A match ponders only
+with `--time` or `--clock`, and then plays half as many games at once as
+there are cores. See [Pondering](../how-it-works/pondering.md).
 
 A match uses every core unless `--threads` says otherwise. The openings all
 come from one `--seed` and the threads take pairs from one queue, so the same

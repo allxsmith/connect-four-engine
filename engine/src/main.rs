@@ -7,7 +7,7 @@ use c4engine::bookgrow::{backed_up_book, describe, grow, GrowConfig};
 use c4engine::clock::Clock;
 use c4engine::eval::{EvalWeights, FEATURE_NAMES};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
-use c4engine::search::{describe_score, Engine, Limits, SearchOptions};
+use c4engine::search::{describe_score, Engine, Limits, PonderMode, SearchOptions};
 use c4engine::selfplay::{play_match_parallel, MatchConfig, Rng, Sprt, SprtVerdict};
 use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ c4: a Connect Four engine for every Board Game Arena variant
 
 USAGE:
   c4 play     [--size 6x7] [--rule none|pie|swap] [--you first|second] [--time 1.0]
-              [--clock 180+5] [--overhead 0.3]
+              [--clock 180+5] [--overhead 0.3] [--ponder on|off|predict|wide] [--no-ponder]
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
   c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1 | --nodes N] [--random 4]
@@ -56,6 +56,12 @@ up to 9 columns, plain digits (445).
 Clocks (--clock): seconds in the bank, plus seconds added per move, as on BGA.
 The engine spreads the bank over the moves it expects to play.
 
+Pondering (--ponder, on by default in play and selfplay, off in a match):
+with --time or --clock the engine keeps thinking while its opponent is to
+move, and its next search starts from what it found. on searches the
+opponent's position, predict only the reply it expects, wide the opponent's
+three best replies; --no-ponder is off.
+
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default),
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
@@ -64,9 +70,11 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   buckets and the endgame solver),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
-  In a match, --a-book, --b-book, --a-search and --b-search set each side's.
+  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder and
+  --b-ponder set each side's.
 
-Matches use every core unless --threads says otherwise, and play the same
+Matches use every core unless --threads says otherwise (half the cores when
+a side ponders, which needs --time or --clock), and play the same
 games on any number of threads (one seed, one queue of pairs). With --nodes
 or --depth the result is exactly reproducible. --sprt elo0,elo1 stops as soon
 as a sequential test decides whether A is elo0 or elo1 Elo stronger than B
@@ -170,7 +178,26 @@ impl Args {
             // has one; other weights mean the weighted features.
             e.set_eval(c4engine::search::EvalKind::Net);
         }
+        // --ponder for every engine; in a match --a-ponder and --b-ponder.
+        // On by default in play and selfplay: the engine thinks on the
+        // opponent's time in timed games (never with --nodes or --depth,
+        // which stay reproducible). Off by default in a match, so a match
+        // measures only what its flags name.
+        let default = if key == "book" { "on" } else { "off" };
+        e.set_ponder(self.ponder(&key.replace("book", "ponder"), default)?);
         Ok(e)
+    }
+    /// `--ponder` (or a match side's `--a-ponder` / `--b-ponder`), else
+    /// `default`; off with `--no-ponder`.
+    fn ponder(&self, key: &str, default: &str) -> Result<PonderMode, String> {
+        if self.flag("no-ponder") {
+            return Ok(PonderMode::Off);
+        }
+        PonderMode::parse(
+            self.get(key)
+                .or_else(|| self.get("ponder"))
+                .unwrap_or(default),
+        )
     }
 }
 
@@ -298,6 +325,7 @@ fn cmd_play(args: &Args) -> Result<(), String> {
                 "hint" => {
                     let c = choose_action(&mut engine, &game, limits);
                     println!("Hint: {} {}", c.action, c.note);
+                    engine.ponder_start(&game.board);
                     continue;
                 }
                 "swap" => Action::Swap,
@@ -340,6 +368,10 @@ fn cmd_play(args: &Args) -> Result<(), String> {
             println!("Engine plays {}: {detail}\n", c.action);
             game.apply(c.action)
                 .map_err(|e| format!("engine error: {e}"))?;
+            // Think on the human's time (off with --ponder off).
+            if game.outcome().is_none() {
+                engine.ponder_start(&game.board);
+            }
         }
     }
     print!("{}", game.board);
@@ -489,17 +521,28 @@ fn cmd_match(args: &Args) -> Result<(), String> {
     let wb = weights_named(args.get("b").unwrap_or("handmade"), geo)?;
     let show = args.flag("show");
     let quiet = args.flag("quiet");
+    let timing: c4engine::selfplay::Timing = match args.get("clock") {
+        Some(c) => Clock::parse(c)?.into(),
+        None => limits.into(),
+    };
+    // A pondering engine uses a second core while its opponent thinks, so
+    // timed matches with pondering play half as many games at once.
+    let pondering = timing.is_timed()
+        && (args.ponder("a-ponder", "off")? != PonderMode::Off
+            || args.ponder("b-ponder", "off")? != PonderMode::Off);
+    let threads = match args.get("threads") {
+        Some(_) => args.num("threads", 1)?,
+        None if pondering => (default_threads() / 2).max(1),
+        None => default_threads(),
+    };
     let cfg = MatchConfig {
         geo,
         rule,
-        timing: match args.get("clock") {
-            Some(c) => Clock::parse(c)?.into(),
-            None => limits.into(),
-        },
+        timing,
         pairs,
         random_plies: args.num("random", 4)?,
         seed: args.num("seed", 7)?,
-        threads: args.num("threads", default_threads())?,
+        threads,
         sprt,
     };
     let t = Instant::now();

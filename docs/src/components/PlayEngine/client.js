@@ -35,6 +35,11 @@ export default class EngineClient {
     });
   }
 
+  /** Think on the player's time in this game (`null` stops). */
+  ponder(game) {
+    this.worker.postMessage({ ponder: game });
+  }
+
   failAll(err) {
     for (const p of this.pending.values()) p.reject(err);
     this.pending.clear();

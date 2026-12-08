@@ -15,7 +15,7 @@ c4: a Connect Four engine for every Board Game Arena variant
 
 USAGE:
   c4 play     [--size 6x7] [--rule none|pie|swap] [--you first|second] [--time 1.0]
-              [--clock 180+5] [--overhead 0.3]
+              [--clock 180+5] [--overhead 0.3] [--ponder on|off|predict|wide] [--no-ponder]
   c4 analyze  --moves 4,4,5 [--size 6x7] [--time 2.0 | --depth N | --solve | --wdl]
   c4 selfplay [--size 9x9] [--rule swap] [--games 4] [--time 0.2] [--random 2] [--show]
   c4 match    [--size 9x9] [--rule swap] [--pairs 10] [--time 0.1 | --nodes N] [--random 4]
@@ -51,6 +51,12 @@ up to 9 columns, plain digits (445).
 Clocks (--clock): seconds in the bank, plus seconds added per move, as on BGA.
 The engine spreads the bank over the moves it expects to play.
 
+Pondering (--ponder, on by default in play and selfplay, off in a match):
+with --time or --clock the engine keeps thinking while its opponent is to
+move, and its next search starts from what it found. on searches the
+opponent's position, predict only the reply it expects, wide the opponent's
+three best replies; --no-ponder is off.
+
 Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default),
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
@@ -59,9 +65,11 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   buckets and the endgame solver),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
-  In a match, --a-book, --b-book, --a-search and --b-search set each side's.
+  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder and
+  --b-ponder set each side's.
 
-Matches use every core unless --threads says otherwise, and play the same
+Matches use every core unless --threads says otherwise (half the cores when
+a side ponders, which needs --time or --clock), and play the same
 games on any number of threads (one seed, one queue of pairs). With --nodes
 or --depth the result is exactly reproducible. --sprt elo0,elo1 stops as soon
 as a sequential test decides whether A is elo0 or elo1 Elo stronger than B
