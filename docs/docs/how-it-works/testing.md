@@ -36,8 +36,8 @@ of them search or play full games. They cover:
   format (search scores kept, older files without them still loading),
   blended targets and the score scale, and the fit recovering known weights
   from synthetic results;
-- the neural evaluation: a network built in for 9x9 only and used only on
-  its own size, damaged network files rejected, legal games
+- the neural evaluation: networks built in for exactly 9x9 and 10x10 and
+  used only on their own size, damaged network files rejected, legal games
   that take immediate wins, the built-in network preferring the side that
   is ahead, and training that lowers the error and reproduces exactly;
 - the time manager: clock parsing, budgets inside the bank, and clocked

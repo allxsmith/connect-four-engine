@@ -12,11 +12,12 @@ fn geo(s: &str) -> Geometry {
 }
 
 #[test]
-fn the_built_in_network_is_for_9x9_only() {
-    // 10x10 keeps the weighted features: its network did not beat them.
-    let n = nnue::builtin(geo("9x9")).expect("no 9x9 network");
-    assert_eq!(n.geo, geo("9x9"));
-    for s in ["6x7", "8x9", "9x8", "10x10"] {
+fn built_in_networks_cover_9x9_and_10x10_only() {
+    for s in ["9x9", "10x10"] {
+        let n = nnue::builtin(geo(s)).unwrap_or_else(|| panic!("no {s} network"));
+        assert_eq!(n.geo, geo(s));
+    }
+    for s in ["6x7", "8x9", "9x8"] {
         assert!(nnue::builtin(geo(s)).is_none(), "{s}");
     }
 }
@@ -48,7 +49,7 @@ fn the_engine_uses_a_network_only_on_its_own_size() {
     assert!(!e.uses_net());
     let b10 = Board::from_moves(geo("10x10"), &[4]).unwrap();
     e.search(&b10, Limits::depth(4));
-    assert!(!e.uses_net());
+    assert!(e.uses_net());
     let b9 = Board::from_moves(geo("9x9"), &[4]).unwrap();
     e.search(&b9, Limits::depth(4));
     assert!(e.uses_net());

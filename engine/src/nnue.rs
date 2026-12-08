@@ -163,7 +163,10 @@ pub fn builtin(geo: Geometry) -> Option<&'static Net> {
 }
 
 /// Embedded network files (see `engine/nets/`).
-const BUILTIN: &[&[u8]] = &[include_bytes!("../nets/9x9.net")];
+const BUILTIN: &[&[u8]] = &[
+    include_bytes!("../nets/9x9.net"),
+    include_bytes!("../nets/10x10.net"),
+];
 
 /// The network in floating point, for training.
 #[derive(Clone, Debug)]
