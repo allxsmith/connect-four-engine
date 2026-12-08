@@ -639,11 +639,13 @@ impl Engine {
         self.ensure_geometry(board.geometry());
         let endgame = self.endgame(board, &limits);
         let mut limits = limits;
+        // The solver's time comes off the search's, whether or not it
+        // proved the position: the clock has paid for it either way.
+        let spent = start.elapsed();
+        limits.time = limits.time.map(|t| t.saturating_sub(spent));
+        limits.soft = limits.soft.map(|t| t.saturating_sub(spent));
         if let Some((_, moves, used)) = &endgame {
-            let spent = start.elapsed();
             limits.nodes = limits.nodes.map(|n| n.saturating_sub(*used).max(1));
-            limits.time = limits.time.map(|t| t.saturating_sub(spent));
-            limits.soft = limits.soft.map(|t| t.saturating_sub(spent));
             if moves.len() == 1 {
                 // Nothing to choose: a short search for the score and line.
                 limits.depth = Some(

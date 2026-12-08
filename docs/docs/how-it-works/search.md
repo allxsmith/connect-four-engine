@@ -236,7 +236,7 @@ win/draw/loss solver on half of the move's time or nodes:
 - **Lost:** every move loses, so the search chooses freely, which picks the
   slowest loss.
 - **Not proven in time:** the search runs as usual on the rest of the
-  budget. The solver's table (64 MB, 16 MB in the browser) keeps what it
+  budget, so the solver's attempt never adds to the move's time. The solver's table (64 MB, 16 MB in the browser) keeps what it
   proved, so the next move usually finishes.
 
 The thresholds come from how fast the solver proves self-play positions from

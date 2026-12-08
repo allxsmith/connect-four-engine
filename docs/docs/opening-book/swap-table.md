@@ -22,8 +22,9 @@ where the book says about -29 for Red, not 0.
 
 ## What is in it
 
-For every decision position on all five sizes (one disc for pie, three for
-swap, mirror images counted once):
+For every decision position on 6x7, 8x9, 9x8 and 9x9 (one disc for pie,
+three for swap, mirror images counted once). 10x10 has no table: see
+[With the regrown books](#with-the-regrown-books) below.
 
 - **Measured results.** The engine, with its book, played each position out
   against two opponents: the engine without the book (an engine that knows
@@ -31,8 +32,8 @@ swap, mirror images counted once):
   it. Seats alternate, so every position is played as Red and as Yellow
   equally often, at 40,000 nodes a move with the node count varied a little
   from game to game. Pie positions got 800 games each, swap positions at
-  least 48, and the 16 best first-player openings on each board 400: 85,680
-  games in all.
+  least 48, and the best first-player openings on each board 400. 9x9 was
+  measured again (25,072 games) after its book was regrown.
 - **A calibration** per size and rule: a logistic fit from the book's score
   to Red's result, used where a position has few games. It counts as about
   20 games, so measured results soon take over.
@@ -44,12 +45,12 @@ swap, mirror images counted once):
 | 6x7   | 5           | the book's (1,1,2, a proven draw) |
 | 8x9   | the book's  | the book's                        |
 | 9x8   | the book's  | the book's                        |
-| 9x9   | 8           | 9,1,3                             |
-| 10x10 | 6           | 6,10,6                            |
+| 9x9   | 7           | the book's (1,1,9)                |
+| 10x10 | the book's  | the book's (no table)             |
 
-On 8x9 and 9x8 the table's own openings did worse in the checks below than
-the book's, so `c4 swap build --book-opening` leaves those to the book; the
-table still makes the switch decision there.
+On 8x9, 9x8 and 9x9 swap the table's own openings did worse in the checks
+below than the book's, so `c4 swap build --book-opening` leaves those to the
+book; the table still makes the switch decision there.
 
 ## How the engine uses it
 
@@ -62,9 +63,9 @@ table still makes the switch decision there.
 - **A proven book result always wins.** Where the book has solved the
   position (most of 6x7), the table is not used.
 - **It belongs to one book.** The results hold only for the book they were
-  measured with: a different book plays the openings differently, and in a
-  check with a regrown 9x9 and 10x10 book the old table lost ground on 10x10
-  swap. So the table records a fingerprint of the book for each size and
+  measured with: a different book plays the openings differently, and the
+  first table lost ground on 10x10 swap once the 9x9 and 10x10 books were
+  regrown. So the table records a fingerprint of the book for each size and
   rule, and where the engine's book no longer matches, it stands aside and
   the book-score rule decides until the table is measured again.
   `c4 swap info` says where that is the case.
@@ -74,17 +75,37 @@ table still makes the switch decision there.
 ## What it is worth
 
 Each result below is the new engine (with the table) against the engine
-before it (`--swap-table none`), or each of them against the engine with no
-book and no table, which knows nothing of these openings, like most
-opponents on BGA. Matches at 0.05 s a move, 200 games each (120 on 6x7; 300
-for the re-checked gauntlets), seats exchanged in every pair.
+before it (`--swap-table none`, the book-score rule), or each of them
+against the engine with no book and no table, which knows nothing of these
+openings, like most opponents on BGA. Matches at 0.05 s a move, seats
+exchanged in every pair. "Random openings" places the opening discs at
+random, so only the switch decision differs. With 200 games a score is good
+to about ±7 points, with 300 about ±5.
+
+### With the regrown books
+
+After the 9x9 and 10x10 books were regrown with the networks, both boards
+were measured again (50,064 games) and checked the same way:
 
 | Board and rule | Against the old engine | Same, random openings | New vs no-book | Old vs no-book |
 | -------------- | ---------------------- | --------------------- | -------------- | -------------- |
-| 9x9 swap       | 54.5%                  | 70.0%                 | 83.0%          | 59.0%          |
-| 9x9 pie        | 91.0%                  | 72.0%                 | 76.5%          | 67.0%          |
-| 10x10 swap     | 56.0%                  | 66.8%                 | 69.0%          | 59.5%          |
-| 10x10 pie      | 95.5%                  | 71.0%                 | 77.0%          | 78.2%          |
+| 9x9 pie        | 67.5%                  | 62.0%                 | 75.0%          | 69.0%          |
+| 9x9 swap       | 92.0%                  | 66.0%                 | 86.8% (300)    | 85.5% (300)    |
+| 10x10 pie      | 64.7% (300)            | 65.8%                 | 72.3% (300)    | 82.0% (300)    |
+| 10x10 swap     | 42.0%                  | 69.8%                 | 72.5%          | 72.8%          |
+
+The 9x9 rows are what ships: the table's pie opening and decisions, and on
+swap the table's decisions with the book's opening (the table's own swap
+opening, 9,9,9, won 99% against the old engine but only 56.8% against the
+no-book engine, where the old engine scored 87.8%). On 10x10 the table won
+head to head and with random openings, but against the no-book engine its pie
+decisions cost about 10 points and on swap it lost to the old engine with
+the openings both play, so 10x10 has no table and the book decides.
+
+### The first table, with the earlier books
+
+| Board and rule | Against the old engine | Same, random openings | New vs no-book | Old vs no-book |
+| -------------- | ---------------------- | --------------------- | -------------- | -------------- |
 | 9x8 swap       | 79.5%                  | 54.2%                 | 50.0%          | 54.5%          |
 | 9x8 pie        | 85.8%                  | 60.4%                 | 72.8%          | 75.3%          |
 | 8x9 swap       | 48.8%                  | 57.9%                 | 72.5%          | 63.3%          |
@@ -92,15 +113,16 @@ for the re-checked gauntlets), seats exchanged in every pair.
 | 6x7 swap       | 57.9%                  | 46.7%                 | 59.6%          | 47.5%          |
 | 6x7 pie        | 76.7%                  | 55.8%                 | 32.5%          | 30.4%          |
 
-"Random openings" places the opening discs at random, so only the switch
-decision differs. With 200 games a score is good to about ±7 points, so the
-gains on 9x9 and 10x10, the boards that matter most, are clear; 8x9 is level
-with the old engine, and the small drops against the no-book engine on
-10x10 pie and 9x8 are within the noise. (On 6x7 pie both engines lose to the
-no-book engine, table or not.)
+These boards' books have not changed, so their part of the table stands.
+200 games each (120 on 6x7, 300 for the re-checked gauntlets). 8x9 is level
+with the old engine, and the small drops against the no-book engine on 9x8
+are within the noise. (On 6x7 pie both engines lose to the no-book engine,
+table or not.) The first table also won on 9x9 and 10x10 with the earlier
+books (54.5% to 95.5% against the old engine).
 
-The log of every match is in the pull request that added the table
-([#48](https://github.com/allxsmith/connect-four-engine/pull/48)).
+The log of every match is in the pull requests that added the table
+([#48](https://github.com/allxsmith/connect-four-engine/pull/48)) and
+re-measured it.
 
 ## Building it
 
