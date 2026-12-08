@@ -35,6 +35,7 @@ const sidebars = {
     'opening-book/overview',
     'opening-book/building',
     'opening-book/format',
+    'opening-book/swap-table',
   ],
   cli: ['cli/overview', 'cli/commands', 'cli/usage'],
   roadmap: ['roadmap/index'],

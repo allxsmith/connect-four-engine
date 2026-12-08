@@ -23,6 +23,7 @@ fn config(geo: Geometry, pairs: u32, threads: usize, sprt: Option<Sprt>) -> Matc
         timing: Limits::nodes(2000).into(),
         pairs,
         random_plies: 4,
+        openings: vec![],
         seed: 11,
         threads,
         sprt,

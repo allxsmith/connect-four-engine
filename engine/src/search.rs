@@ -393,6 +393,7 @@ pub struct Engine {
     deadline: Option<Instant>,
     node_limit: Option<u64>,
     book: Option<Arc<Book>>,
+    swap_table: Option<Arc<crate::swaptable::SwapTable>>,
     /// Print one line per completed iteration to stderr.
     pub verbose: bool,
     /// Helper threads' engines for lazy SMP, sharing `tt` (none in WebAssembly).
@@ -495,6 +496,7 @@ impl Engine {
             deadline: None,
             node_limit: None,
             book: None,
+            swap_table: None,
             verbose: false,
             helpers: vec![],
             abort: None,
@@ -538,6 +540,17 @@ impl Engine {
     /// [`Engine::search`] itself never does, so book building stays pure.
     pub fn set_book(&mut self, book: Option<Arc<Book>>) {
         self.book = book;
+    }
+
+    /// Give the engine a swap table (or take it away with `None`): measured
+    /// results that [`crate::opening::choose_action`] uses for the pie and
+    /// swap decisions and the first player's opening.
+    pub fn set_swap_table(&mut self, table: Option<Arc<crate::swaptable::SwapTable>>) {
+        self.swap_table = table;
+    }
+
+    pub fn swap_table(&self) -> Option<&crate::swaptable::SwapTable> {
+        self.swap_table.as_deref()
     }
 
     pub fn book(&self) -> Option<&Book> {
