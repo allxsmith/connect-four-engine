@@ -205,8 +205,11 @@ fn built_in_table_covers_every_size_and_rule() {
                     .any(|(_, b)| book.probe(b).is_some_and(|m| m.score == BookScore::Draw));
                 assert!(draw || geo.rows + geo.cols == 17, "{geo} {rule}");
             }
-            // It was measured with the built-in book.
-            assert!(t.applies(Some(&book), geo, rule), "{geo} {rule}");
+            // Where the built-in book changed after the table was measured
+            // (9x9 and 10x10 since the books were regrown), the table stands
+            // aside and the book decides, which
+            // `the_table_stands_aside_when_the_book_changed` covers; the
+            // checks below hold either way.
             // Every unproven decision position has a calibrated answer.
             for (m, b) in decision_positions(geo, rule) {
                 let Some(bm) = book.probe(&b) else { continue };
