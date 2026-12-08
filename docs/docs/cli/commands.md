@@ -125,8 +125,8 @@ Work with the [opening book](../opening-book/overview.mdx).
 ```sh
 ./target/release/c4 book info
 ./target/release/c4 book probe --size 9x9 --moves 5,5,4
-./target/release/c4 book grow --size 9x9 --state engine/book/state/9x9.c4b --depth 15 \
-    --nodes 20000000 --hash 128 --budget 12000 --into engine/book/opening.c4b
+./target/release/c4 book grow --size 9x9 --state engine/book/state/9x9.c4b --depth 16 \
+    --nodes 30000000 --hash 128 --budget 12000 --into engine/book/opening.c4b
 ./target/release/c4 book build --size 8x9 --full 3 --tree 6 --plan-tree 8 --depth 14
 ./target/release/c4 book copy --book engine/book/opening.c4b --from /tmp/9x9.c4b --size 9x9
 ```
@@ -134,7 +134,9 @@ Work with the [opening book](../opening-book/overview.mdx).
 `info` prints every section's size and the chosen pie and swap openings,
 `probe` shows the book move and every reply's score, `grow` deepens the 9x9
 and 10x10 sections best-first from a resumable state file (and a
-`<state>.pending` file next to it while a build is under way), `build` adds
+`<state>.pending` file next to it while a build is under way; its searches
+use the size's network unless `--eval classic` or `--eval PATH` says
+otherwise), `build` adds
 positions the older way used for the other sizes
 ([Building the book](../opening-book/building.md)), and `copy` replaces whole
 size sections from another book file.

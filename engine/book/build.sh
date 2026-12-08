@@ -8,9 +8,8 @@
 #
 #   cargo build --release && sh engine/book/build.sh   (from the repo root)
 #
-# On 4 cores the whole run from empty took about six hours, most of it the
-# 9x9 and 10x10 growth (2.5 and 2 hours), before the evaluation was made twice
-# as fast (#17); expect about half that now.
+# On 4 cores the 9x9 and 10x10 growth took about 40 and 65 minutes (depth 16,
+# the network evaluation).
 set -e
 C4=${C4:-./target/release/c4}
 OUT=${OUT:-engine/book/opening.c4b}
@@ -22,9 +21,11 @@ build() { "$C4" book build --threads "$T" --hash 256 --out "$OUT" "$@"; }
 # backed up from the deepest positions (see docs/docs/opening-book/building.md).
 # Their search results are kept in engine/book/state/, so these steps resume
 # where they stopped and can be grown further with a bigger --budget.
-grow() { "$C4" book grow --threads "$T" --hash 128 --into "$OUT" "$@"; }
-grow --size 9x9 --state engine/book/state/9x9.c4b --depth 15 --nodes 20000000 --batch 16 --budget 9848
-grow --size 10x10 --state engine/book/state/10x10.c4b --depth 14 --nodes 15000000 --batch 16 --budget 7674
+# The searches use the size's built-in network (--eval net, the default), the
+# evaluation the engine plays with; a state is grown with one evaluation.
+grow() { "$C4" book grow --threads "$T" --hash 128 --eval net --into "$OUT" "$@"; }
+grow --size 9x9 --state engine/book/state/9x9.c4b --depth 16 --nodes 30000000 --batch 16 --budget 9848
+grow --size 10x10 --state engine/book/state/10x10.c4b --depth 16 --nodes 30000000 --batch 16 --budget 9000
 # The other two Arena sizes, shallower.
 build --size 8x9 --full 3 --tree 4 --plan-tree 5 --depth 13 --nodes 8000000
 build --size 9x8 --full 3 --tree 4 --plan-tree 5 --depth 13 --nodes 8000000
