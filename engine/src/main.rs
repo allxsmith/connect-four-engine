@@ -1472,6 +1472,9 @@ fn cmd_swap_build(args: &Args) -> Result<(), String> {
                 continue;
             }
             let calib = calibrate(&mut table, &book, geo, rule);
+            // The results hold only for this book: the engine stands the table
+            // aside for this size and rule when it plays with another one.
+            table.set_book(geo, rule, &book);
             // The first player's opening: if the book proves a draw for some
             // decision position, the book's own choice is already exact.
             let proven_draw = swaptable::decision_positions(geo, rule)
@@ -1555,6 +1558,11 @@ fn cmd_swap_info(args: &Args) -> Result<(), String> {
                 all.len(),
                 measured.len()
             );
+            if !measured.is_empty() && !table.applies(Some(&book), geo, rule) {
+                println!(
+                    "  measured with another book: the engine plays this size and rule from the book until it is measured again"
+                );
+            }
             if let Some(c) = table.calibration(geo, rule) {
                 println!(
                     "  calibration: even at book score {:+.0} for Red, fit worth {:.0} games",

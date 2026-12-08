@@ -37,6 +37,7 @@ swap, mirror images counted once):
   to Red's result, used where a position has few games. It counts as about
   20 games, so measured results soon take over.
 - **The first player's opening** per size and rule.
+- **A book fingerprint** per size and rule (see below).
 
 | Size  | Pie opening | Swap opening                      |
 | ----- | ----------- | --------------------------------- |
@@ -60,6 +61,13 @@ table still makes the switch decision there.
   opponent takes (the lower of its score as Red and as Yellow).
 - **A proven book result always wins.** Where the book has solved the
   position (most of 6x7), the table is not used.
+- **It belongs to one book.** The results hold only for the book they were
+  measured with: a different book plays the openings differently, and in a
+  check with a regrown 9x9 and 10x10 book the old table lost ground on 10x10
+  swap. So the table records a fingerprint of the book for each size and
+  rule, and where the engine's book no longer matches, it stands aside and
+  the book-score rule decides until the table is measured again.
+  `c4 swap info` says where that is the case.
 - `--swap-table none` turns the table off and brings back the book-score
   rule; `--swap-table PATH` loads another table.
 
@@ -113,3 +121,8 @@ book scores closest to even, and `--moves 2,2,5/8,3,3` named positions.
 `build` merges state files into the table and picks the openings, and `info`
 shows the calibration, the opening and how many decisions differ from the
 book's. On 4 cores the whole table took about four hours.
+
+After the opening book changes on a board, measure that board again and
+rebuild: `build` records the fingerprint of the book it is given (`--book`, or
+the built-in one), and until then the engine leaves that board's decisions
+to the book score.

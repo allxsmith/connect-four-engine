@@ -146,6 +146,44 @@ fn the_first_player_opens_with_the_tables_opening() {
 }
 
 #[test]
+fn the_table_stands_aside_when_the_book_changed() {
+    let geo = Geometry::new(9, 9).unwrap();
+    let pos = Board::from_moves(geo, &[4]).unwrap();
+    let measured = Measured {
+        games: 100,
+        red_half_points: 60,
+        our_half_points: 100,
+    };
+    let mut book = Book::new();
+    book.insert(&pos, 4, BookScore::Eval(-30), 15, true);
+    let mut table = SwapTable::new();
+    table.add_position(geo, &[4], measured).unwrap();
+    table.set_book(geo, OpeningRule::Pie, &book);
+    // The fingerprint survives a save and load.
+    let table = SwapTable::parse(&table.to_text()).unwrap();
+    assert!(table.applies(Some(&book), geo, OpeningRule::Pie));
+    assert!(!table.applies(None, geo, OpeningRule::Pie));
+    // Another size and rule recorded no book, so the table speaks there.
+    assert!(table.applies(None, geo, OpeningRule::Swap));
+
+    // With the book it was measured with, the table keeps Yellow.
+    let mut e = engine_with(geo, Some(book.clone()), table.clone());
+    let c = choose_action(&mut e, &pie_game(geo, 4), Limits::depth(4));
+    assert_eq!(c.action, Action::Keep, "{}", c.note);
+    assert!(c.note.contains("swap table"), "{}", c.note);
+
+    // The book changed since: the table stands aside and the book's score
+    // (Yellow worse off) decides, so the engine switches.
+    let mut changed = Book::new();
+    changed.insert(&pos, 4, BookScore::Eval(-31), 15, true);
+    assert!(!table.applies(Some(&changed), geo, OpeningRule::Pie));
+    let mut e = engine_with(geo, Some(changed), table);
+    let c = choose_action(&mut e, &pie_game(geo, 4), Limits::depth(4));
+    assert_eq!(c.action, Action::Swap, "{}", c.note);
+    assert!(!c.note.contains("swap table"), "{}", c.note);
+}
+
+#[test]
 fn built_in_table_covers_every_size_and_rule() {
     let t = SwapTable::builtin();
     let book = Book::builtin();
@@ -167,6 +205,8 @@ fn built_in_table_covers_every_size_and_rule() {
                     .any(|(_, b)| book.probe(b).is_some_and(|m| m.score == BookScore::Draw));
                 assert!(draw || geo.rows + geo.cols == 17, "{geo} {rule}");
             }
+            // It was measured with the built-in book.
+            assert!(t.applies(Some(&book), geo, rule), "{geo} {rule}");
             // Every unproven decision position has a calibrated answer.
             for (m, b) in decision_positions(geo, rule) {
                 let Some(bm) = book.probe(&b) else { continue };

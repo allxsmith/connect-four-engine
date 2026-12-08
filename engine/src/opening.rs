@@ -302,6 +302,9 @@ pub fn table_action(engine: &Engine, game: &Game) -> Option<Choice> {
     if game.outcome().is_some() || game.rule == OpeningRule::Standard {
         return None;
     }
+    if !table.applies(engine.book(), b.geometry(), game.rule) {
+        return None;
+    }
     if game.decision_pending() {
         let book = engine.book().and_then(|bk| bk.probe(b));
         if book.is_some_and(|m| m.score.is_proven()) {
@@ -372,6 +375,10 @@ pub fn decide_swap(engine: &mut Engine, b: &Board, limits: Limits) -> Choice {
     let red = engine
         .swap_table()
         .filter(|_| !crate::search::is_mate_score(yellow_score))
+        .filter(|t| {
+            crate::swaptable::rule_at(b.plies())
+                .is_none_or(|rule| t.applies(engine.book(), b.geometry(), rule))
+        })
         .and_then(|t| t.red_score(b, Some(-yellow_score)));
     let action = match red {
         Some(r) if r > 0.5 => Action::Swap,

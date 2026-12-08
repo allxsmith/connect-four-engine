@@ -1,11 +1,14 @@
 # Swap table: built by `c4 swap build`, read by the engine at the pie and
 # swap decisions. Sizes are rows x columns, moves are 1-based columns.
+# book SIZE RULE FINGERPRINT     the book the results were measured with
 # opening SIZE RULE MOVES        the first player's opening
 # calib SIZE RULE A B WEIGHT      Red's result = 1/(1+exp(-(A + B*score)))
 # pos SIZE MOVES GAMES RED_HP OUR_HP  results from the position: half points
 #   for Red and for the engine, which played half the games as each colour
+book 6x7 pie 8c82e77ad42ab8b4
 opening 6x7 pie 5
 pos 6x7 5 800 129 913
+book 6x7 swap 19c9b096714d86bf
 calib 6x7 swap -0.44200 0.0082683 2.0
 pos 6x7 4,4,4 48 92 52
 pos 6x7 4,5,5 48 4 46
@@ -30,11 +33,13 @@ pos 6x7 7,6,6 48 52 32
 pos 6x7 7,7,1 48 67 45
 pos 6x7 7,7,2 48 81 41
 pos 6x7 7,7,4 48 1 47
+book 8x9 pie ea507804dd02cebe
 pos 8x9 5 800 555 875
 pos 8x9 6 800 987 875
 pos 8x9 7 800 511 915
 pos 8x9 8 800 743 867
 pos 8x9 9 800 636 720
+book 8x9 swap 7536d0cda82a494e
 pos 8x9 5,5,5 48 24 48
 pos 8x9 5,5,6 48 44 40
 pos 8x9 5,5,7 48 16 36
@@ -276,10 +281,12 @@ pos 8x9 9,9,6 48 46 42
 pos 8x9 9,9,7 48 32 64
 pos 8x9 9,9,8 48 54 54
 pos 8x9 9,9,9 48 12 44
+book 9x8 pie 7935bb431ff32cac
 pos 9x8 5 800 899 979
 pos 9x8 6 800 947 699
 pos 9x8 7 800 1122 890
 pos 9x8 8 800 961 777
+book 9x8 swap 6f904a6accc562a0
 calib 9x8 swap -0.21054 0.0025710 13.3
 pos 9x8 5,1,1 48 52 44
 pos 9x8 5,1,5 48 44 48
@@ -453,12 +460,14 @@ pos 9x8 8,8,5 48 78 46
 pos 9x8 8,8,6 48 78 38
 pos 9x8 8,8,7 48 50 46
 pos 9x8 8,8,8 48 61 27
+book 9x9 pie 994557fa3bd300be
 opening 9x9 pie 8
 pos 9x9 5 800 1165 767
 pos 9x9 6 800 1243 911
 pos 9x9 7 800 1058 708
 pos 9x9 8 800 946 898
 pos 9x9 9 800 802 660
+book 9x9 swap 62454ebc4d680b0c
 opening 9x9 swap 9,1,3
 calib 9x9 swap 0.00736 0.0032420 17.5
 pos 9x9 5,5,5 48 44 40
@@ -702,12 +711,14 @@ pos 9x9 9,9,6 48 59 57
 pos 9x9 9,9,7 48 41 41
 pos 9x9 9,9,8 48 74 50
 pos 9x9 9,9,9 48 44 48
+book 10x10 pie 9bf259d7d0988b5e
 opening 10x10 pie 6
 pos 10x10 6 800 834 880
 pos 10x10 7 800 859 871
 pos 10x10 8 800 971 763
 pos 10x10 9 800 694 834
 pos 10x10 10 800 780 786
+book 10x10 swap f2bf5d2613dacdcc
 opening 10x10 swap 6,10,6
 calib 10x10 swap -2107729630.10374 358097939.1871289 1.0
 pos 10x10 6,1,1 48 40 48

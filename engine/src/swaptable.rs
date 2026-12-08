@@ -24,7 +24,7 @@
 //! Swap table page of the docs site.
 
 use crate::board::{Board, Color, Geometry};
-use crate::book::{canonical_key, BookScore};
+use crate::book::{canonical_key, Book, BookScore};
 use crate::opening::OpeningRule;
 use crate::search::{Engine, Limits};
 use crate::selfplay::Rng;
@@ -101,6 +101,10 @@ pub struct SwapTable {
     positions: HashMap<(SizeKey, u64), (Vec<usize>, Measured)>,
     calibrations: HashMap<(SizeKey, OpeningRule), Calibration>,
     openings: HashMap<(SizeKey, OpeningRule), Vec<usize>>,
+    /// The fingerprint of the book the results were measured with, per size
+    /// and rule. With another book the table stands aside for that size and
+    /// rule, because the engine then plays those positions differently.
+    books: HashMap<(SizeKey, OpeningRule), u64>,
 }
 
 static BUILTIN: OnceLock<Arc<SwapTable>> = OnceLock::new();
@@ -132,6 +136,34 @@ pub fn rule_at(plies: u32) -> Option<OpeningRule> {
         3 => Some(OpeningRule::Swap),
         _ => None,
     }
+}
+
+/// A fingerprint of what a book says at the decision positions of one size
+/// and rule (FNV-1a over each position's key, score and whether it is in the
+/// book), so a table can tell whether the book changed since it was measured.
+pub fn book_fingerprint(book: &Book, geo: Geometry, rule: OpeningRule) -> u64 {
+    let mut entries: Vec<(u64, i64)> = decision_positions(geo, rule)
+        .iter()
+        .map(|(_, b)| {
+            let v = match book.probe(b) {
+                Some(m) => {
+                    crate::book::engine_score(m.score, b.plies()) as i64 * 2
+                        + m.score.is_proven() as i64
+                }
+                None => i64::MIN,
+            };
+            (canonical_key(b).0, v)
+        })
+        .collect();
+    entries.sort_unstable();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for (k, v) in entries {
+        for byte in k.to_le_bytes().into_iter().chain(v.to_le_bytes()) {
+            h ^= byte as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
 }
 
 /// Red's score from a book score at a decision position (Yellow to move).
@@ -190,6 +222,12 @@ impl SwapTable {
                             weight: num(w)?,
                         },
                     );
+                }
+                ["book", size, rule, fp] => {
+                    let geo = Geometry::parse(size).map_err(|e| err(&e))?;
+                    let rule = OpeningRule::parse(rule).map_err(|e| err(&e))?;
+                    let fp = u64::from_str_radix(fp, 16).map_err(|_| err("bad fingerprint"))?;
+                    t.books.insert((size_key(geo), rule), fp);
                 }
                 ["opening", size, rule, moves] => {
                     let geo = Geometry::parse(size).map_err(|e| err(&e))?;
@@ -288,10 +326,26 @@ impl SwapTable {
         }
     }
 
+    /// Record the book the results for this size and rule were measured with.
+    pub fn set_book(&mut self, geo: Geometry, rule: OpeningRule, book: &Book) {
+        self.books
+            .insert((size_key(geo), rule), book_fingerprint(book, geo, rule));
+    }
+
+    /// Whether the table speaks for this size and rule with this book: yes
+    /// when it records no book there, or the same book.
+    pub fn applies(&self, book: Option<&Book>, geo: Geometry, rule: OpeningRule) -> bool {
+        match self.books.get(&(size_key(geo), rule)) {
+            None => true,
+            Some(fp) => book.is_some_and(|b| book_fingerprint(b, geo, rule) == *fp),
+        }
+    }
+
     pub fn to_text(&self) -> String {
         let mut out = String::from(
             "# Swap table: built by `c4 swap build`, read by the engine at the pie and\n\
              # swap decisions. Sizes are rows x columns, moves are 1-based columns.\n\
+             # book SIZE RULE FINGERPRINT     the book the results were measured with\n\
              # opening SIZE RULE MOVES        the first player's opening\n\
              # calib SIZE RULE A B WEIGHT      Red's result = 1/(1+exp(-(A + B*score)))\n\
              # pos SIZE MOVES GAMES RED_HP OUR_HP  results from the position: half points\n\
@@ -303,6 +357,7 @@ impl SwapTable {
             .map(|(s, _)| *s)
             .chain(self.openings.keys().map(|(s, _)| *s))
             .chain(self.calibrations.keys().map(|(s, _)| *s))
+            .chain(self.books.keys().map(|(s, _)| *s))
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
@@ -311,6 +366,9 @@ impl SwapTable {
         for s in sizes {
             let geo = Geometry::new(s.0 as usize, s.1 as usize).expect("valid size");
             for rule in [OpeningRule::Pie, OpeningRule::Swap] {
+                if let Some(fp) = self.books.get(&(s, rule)) {
+                    out.push_str(&format!("book {geo} {rule} {fp:016x}\n"));
+                }
                 if let Some(o) = self.openings.get(&(s, rule)) {
                     out.push_str(&format!("opening {geo} {rule} {}\n", show(o)));
                 }
