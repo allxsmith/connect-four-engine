@@ -294,6 +294,10 @@
         play(suggestion);
       return;
     }
+    // A new position: the last suggestion is spent. Keeping it would make the
+    // check that our move registered (in play) read a long think on the next
+    // move, on a clock, as a move BGA never took, and stop auto-play.
+    suggestion = null;
     if (request !== key) think(s, pos, key, g.analysis);
     table.status = 'Thinking…';
     clearMarks();

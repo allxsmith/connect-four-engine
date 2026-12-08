@@ -87,6 +87,7 @@
       }
 
       window.practiceLog = [];
+      window.practiceTimes = [];
       window.practice = createPracticeTable(
         document.getElementById('host'),
         options,
@@ -95,6 +96,7 @@
           onChange: (info) => {
             window.practiceInfo = info;
             window.practiceLog.push(info.actions.join(' '));
+            window.practiceTimes.push(performance.now());
           },
         }
       );
