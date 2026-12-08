@@ -144,7 +144,7 @@ try a change that isn't released yet.
 **From source.** You need Node 22, pnpm and Rust with the WebAssembly target:
 
 ```sh
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
 pnpm install
 pnpm --filter extension build   # builds the engine, writes extension/dist/
 ```
@@ -234,7 +234,9 @@ or deletes them. The last 100 games are kept.
 
 ```text
 BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "clock 9x9 swap 81+7 5 5 4" ──▶ service worker
-                                              badge ◀──── {"action":"keep", ...} ◀──── c4web.wasm
+                                                                                              │
+                                                                     offscreen document ◀─────┘
+                                              badge ◀──── {"action":"keep", ...} ◀──── c4web-threads.wasm (every core)
 ```
 
 - `src/page.js` runs in the page's own JavaScript world and only reads BGA's
@@ -247,14 +249,25 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
   play page. Its `clock SIZE RULE SECONDS[+INCREMENT] ACTIONS...` command
   thinks within a game clock, and `analyse SIZE MS DROPS...` scores a
   position for the review.
+- It searches on every core, up to eight, like the
+  [play page](./play-in-browser.md#every-core). A service worker can't start
+  web workers, so `src/background.js` opens a hidden offscreen document
+  (`src/offscreen.html`, the `offscreen` permission, which Chrome installs
+  without a prompt) whose worker runs the build for several threads. The
+  manifest makes the extension's own pages cross-origin isolated
+  (`cross_origin_embedder_policy` and `cross_origin_opener_policy`), which
+  shared memory needs; this changes nothing on BGA's pages. Where Chrome
+  can't open the offscreen document, the service worker runs the
+  single-threaded build itself, as before.
 - CI builds the extension, runs the unit tests (including a recorded BGA
   replay read back move for move and checked with the engine), then loads the
   extension into Chromium against a mock BGA table: suggest never plays,
   rated tables stay off unless the opponent is on the approved list (and
   then never auto-play), auto-play needs both locks and wins whole games,
   swap and pie decisions under both ways BGA can recolour, a misread board
-  stops auto-play, and a finished game can be reviewed (but not one in
-  progress). Then it does the same on the
+  stops auto-play, a finished game can be reviewed (but not one in
+  progress), and the engine answers from the offscreen document on every
+  core. Then it does the same on the
   [practice board](./practice-board.md#how-its-tested)'s own table code:
   a whole auto-played game on every board size and opening rule, which the
   helper must win. CI never touches the real BGA.

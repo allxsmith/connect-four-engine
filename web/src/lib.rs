@@ -13,6 +13,13 @@
 //! (`performance.now()`), for the search's time limit. See
 //! [`c4engine::time`].
 //!
+//! The same crate builds for two targets. `wasm32-unknown-unknown` runs on
+//! one thread anywhere. `wasm32-wasip1-threads` searches on several threads
+//! (lazy SMP, as natively): it imports a shared memory and a few WASI
+//! functions, WASI's `thread-spawn` among them, which `web/js/wasi-threads.js`
+//! provides with a pool of web workers. That build is a WASI reactor: call
+//! its `_initialize` once first (see `build.rs`).
+//!
 //! Commands use the CLI's notation: sizes are rows x columns (`9x9`), the
 //! opening rule is `none`, `pie` or `swap`, and a game is the list of actions
 //! so far, each a column from 1 or `swap` / `keep` for the colour switch.
@@ -32,8 +39,11 @@
 //!   (`win`, from 0 to 1) with the result when it is proven. A finished board
 //!   answers at once with `over`. The BGA extension's post-game review runs
 //!   it on every position of a game.
+//! * `threads N`: search on N threads from now on (1 to 32; always 1 in the
+//!   single-threaded build). The caller sizes its worker pool to match.
 //! * `new`: forget earlier searches (a new game).
-//! * `version`: the engine version and the book's size.
+//! * `version`: the engine version, the book's size, whether this is the
+//!   build for several threads (`threaded`) and the threads it searches on.
 //!
 //! The engine, its transposition table and the book live for as long as the
 //! module does, so searches in one game build on each other.
@@ -51,6 +61,13 @@ use std::time::Duration;
 /// 32 MB keeps the first search quick to set up and is plenty at a few
 /// seconds a move.
 const HASH_MB: usize = 32;
+
+/// True in the build for several threads (`wasm32-wasip1-threads`, with
+/// shared memory), false in the single-threaded `wasm32-unknown-unknown` one.
+const THREADED: bool = cfg!(target_os = "wasi");
+
+/// The most search threads `threads` accepts.
+const MAX_THREADS: u32 = 32;
 
 /// The longest search a command may ask for.
 const MAX_MS: u64 = 60_000;
@@ -142,10 +159,29 @@ fn dispatch(cmd: &str) -> Result<String, String> {
             with_engine(Geometry::classic(), |e| e.clear());
             Ok("{\"ok\":true}".into())
         }
+        Some("threads") => {
+            let n = match words.get(1) {
+                Some(w) => w
+                    .parse::<u32>()
+                    .map_err(|_| format!("bad thread count '{w}'"))?
+                    .clamp(1, MAX_THREADS),
+                None => return Err("usage: threads N".into()),
+            };
+            // The single-threaded build has no helpers to start.
+            let n = if THREADED { n } else { 1 };
+            with_engine(Geometry::classic(), |e| {
+                let mut o = e.options();
+                o.threads = n;
+                e.set_options(o);
+            });
+            Ok(format!("{{\"ok\":true,\"threads\":{n}}}"))
+        }
         Some("version") => Ok(format!(
-            "{{\"ok\":true,\"version\":{},\"bookPositions\":{}}}",
+            "{{\"ok\":true,\"version\":{},\"bookPositions\":{},\"threaded\":{},\"threads\":{}}}",
             quote(env!("CARGO_PKG_VERSION")),
-            Book::builtin().len()
+            Book::builtin().len(),
+            THREADED,
+            with_engine(Geometry::classic(), |e| e.options().threads)
         )),
         Some(other) => Err(format!("unknown command '{other}'")),
         None => Err("empty command".into()),
@@ -406,13 +442,14 @@ fn analyse_json(b: &Board, ms: u64) -> String {
         .map_or("null".to_string(), |c| (c + 1).to_string());
     format!(
         "{{\"ok\":true,\"plies\":{plies},\"colorToMove\":{},\"over\":false,\"best\":{best},\
-         \"score\":{},\"scoreText\":{},\"result\":{},\"win\":{:.4},\"depth\":{},\"ms\":{},\"pv\":[{}]}}",
+         \"score\":{},\"scoreText\":{},\"result\":{},\"win\":{:.4},\"depth\":{},\"nodes\":{},\"ms\":{},\"pv\":[{}]}}",
         quote(to_move),
         info.score,
         quote(&describe_score(info.score, plies)),
         result.map_or("null".to_string(), quote),
         win,
         info.depth,
+        info.nodes,
         info.elapsed.as_millis(),
         pv.join(",")
     )

@@ -57,11 +57,11 @@ the root `target/` folder.
 
 The site needs Node.js 22 (the version is in `.nvmrc`) and pnpm, which
 Corepack provides. Its [play page](./play-in-browser.md) runs the engine
-compiled to WebAssembly, so the site also needs Rust's WebAssembly target;
+compiled to WebAssembly, so the site also needs Rust's two WebAssembly targets;
 `pnpm docs` and `pnpm build` build the engine for the browser first.
 
 ```sh
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
 corepack enable
 pnpm install
 pnpm docs        # a live preview at http://localhost:3000

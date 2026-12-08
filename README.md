@@ -71,7 +71,7 @@ cargo build --release              # build the engine (binary: target/release/c4
 cargo test --release               # run the engine's tests
 cargo clippy --all-targets -- -D warnings
 
-rustup target add wasm32-unknown-unknown   # once: the site builds the engine for the browser
+rustup target add wasm32-unknown-unknown wasm32-wasip1-threads   # once: the site builds the engine for the browser
 pnpm install                       # once, for the docs site (Node 22, pnpm 10)
 pnpm docs                          # docs site with live reload
 pnpm build                         # production build of the docs site

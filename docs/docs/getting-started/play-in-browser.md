@@ -94,21 +94,75 @@ a second with the network, against 1.5 million with the weighted features
 Firefox 89, Safari 16.4 or later.
 
 The bitboards are 128-bit numbers, which WebAssembly handles as pairs of 64-bit
-ones. The page searches on one thread. The engine has a search on several
-threads ([Several threads](../how-it-works/search.md#several-threads-lazy-smp)),
-but only natively: in the browser it would need `SharedArrayBuffer`, which
-needs extra response headers on the whole site. The endgame solver
+ones. The endgame solver
 ([The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play))
 runs in the browser too, with a 16 MB table instead of 64 MB, and the engine's
 answer names the result it proved (`"proven": "win"`, `"draw"` or `"loss"`).
 
+## Every core
+
+The page searches on every core of your computer or phone, up to eight, with
+the same search on several threads as `c4`
+([Several threads](../how-it-works/search.md#several-threads-lazy-smp)): the
+threads share one hash table and the first thread's move is played. Beside
+the board the page says how many cores the engine uses.
+
+```text
+Board ──▶ engine worker (main thread, runs the commands)
+              │  starts a search thread: WASI thread-spawn
+              ▼
+          pool workers, two per extra core ──▶ one shared memory
+          (hash table, book, every thread's stack)
+```
+
+- **Two builds.** `c4web.wasm` (`wasm32-unknown-unknown`) runs on one thread,
+  in every browser. `c4web-threads.wasm` is the same crate built for
+  `wasm32-wasip1-threads`, Rust's stable target for WebAssembly with shared
+  memory, where `std::thread` works: the engine's lazy SMP code runs
+  unchanged. The engine worker loads the threaded build when it can and the
+  single-threaded one when it can't, or when anything goes wrong loading it.
+- **The threads.** `web/js/wasi-threads.js` gives the module the few WASI
+  functions it imports (the clock, random bytes, console output) and one
+  shared `WebAssembly.Memory`. When the search starts a helper thread, the
+  module calls WASI's `thread-spawn`; the engine worker hands the thread to a
+  pool worker that already loaded the module into the same memory and waits
+  on it with `Atomics.wait`. Starting a thread never waits for anyone's event
+  loop, which matters because the engine worker is busy searching when it
+  asks for one. It never waits for a free pool worker either: the module asks
+  while holding a lock that the last search's helpers need to finish, so
+  there are two pool workers for each helper, and a helper that finds none
+  free is left out of that search.
+- **The headers.** Browsers share memory between workers only on a
+  cross-origin isolated page. The site sends
+  `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` on every response
+  (`docs/static/_headers`; the site loads nothing from other sites). A local
+  `pnpm docs` sends neither, so there the engine plays on one thread. The
+  [BGA extension](./bga-extension.md) runs the same build in its offscreen
+  document.
+
+How much it helps, measured in the browser engine itself (both builds,
+WebAssembly in V8, 4 cores; and in Chromium in CI):
+
+| Board | Time a move | Four threads score             | Elo         | SPRT [0, 10] |
+| ----- | ----------- | ------------------------------ | ----------- | ------------ |
+| 9x9   | 0.1 s       | 54.4% of 600 games (325-272-3) | +31 &pm; 28 | no decision  |
+| 10x10 | 0.1 s       | 52.3% of 600 games (312-284-4) | +16 &pm; 28 | no decision  |
+| 9x9   | 0.3 s       | 49.2% of 120 games (59-61-0)   | level       | stopped      |
+
+The command-line engine on the same four cores, same settings, scores the
+same: 54.3% of 600 games on 9x9 at 0.1 s (+30 &pm; 28) and 51.7% of 300 at
+0.3 s (+12 &pm; 39). The browser build searches as well as the native one; the
+engine's lazy SMP itself gains less than when it was first measured
+([Several threads](../how-it-works/search.md#several-threads-lazy-smp)).
+
 ## Building it yourself
 
 The docs site builds the module before it starts or builds, so you need Rust
-with the WebAssembly target:
+with both WebAssembly targets:
 
 ```sh
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
 pnpm docs            # builds the module, then serves the site with live reload
 ```
 
@@ -117,7 +171,9 @@ To build only the module:
 ```sh
 cargo build --release --target wasm32-unknown-unknown -p connect-four-web
 # target/wasm32-unknown-unknown/release/c4web.wasm
-pnpm --filter docs build:wasm   # the same, copied to where the page loads it
+cargo build --release --target wasm32-wasip1-threads -p connect-four-web
+# target/wasm32-wasip1-threads/release/c4web.wasm (several threads)
+pnpm --filter docs build:wasm   # both, copied to where the page loads them
 ```
 
 The module is not committed. `docs/scripts/build-wasm.mjs` copies it to

@@ -132,10 +132,13 @@ at a time so each side had the machine to itself:
 second and depth 18. Most of the gain is not the extra ply: the helpers fill
 the table with results the first thread would otherwise have to search.
 
-Threads help the command line (`c4 play`, `c4 analyze`, `c4 bench`) and
-anything else run natively. The [play page](/play) and the
-[BGA extension](../getting-started/bga-extension.md) run the engine as
-WebAssembly on one thread, where the option is ignored. Searches with
+Threads help the command line (`c4 play`, `c4 analyze`, `c4 bench`), and
+the browser too: the [play page](/play) and the
+[BGA extension](../getting-started/bga-extension.md) search on every core, up
+to eight, with the same code built for WebAssembly with shared memory
+([Every core](../getting-started/play-in-browser.md#every-core)). Where a
+browser can't share memory they search on one thread and the option is
+ignored. Searches with
 several threads are not reproducible (which thread stores first changes from
 run to run), so book building and tuning stay on one thread a position and
 spread positions over the cores instead. With `--nodes`, the limit counts

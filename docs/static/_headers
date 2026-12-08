@@ -19,6 +19,17 @@
 /llms-full.txt
   Cache-Control: public, max-age=0, must-revalidate
 
+# Cross-origin isolation, on every response: the engine on the play page and
+# the practice board searches on every core only where the page may share
+# memory between web workers (web/js/wasi-threads.js), and browsers allow
+# that only on an isolated page. With require-corp a page can load nothing
+# from another site that doesn't opt in, and the site loads nothing from
+# other sites. Without these headers (an old cached copy, a local
+# `docusaurus start`) the engine plays on one thread.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
 # HTML and everything else without a hash. That includes sw.js, the service
 # worker for the installable app: browsers check it for a new version on every
 # visit, and it must never be cached for long or an update could stall.

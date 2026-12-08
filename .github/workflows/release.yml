@@ -224,7 +224,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
       # A release's version is its tag; main's files keep a placeholder.
       - name: Write the release's version
         if: needs.version.outputs.tag != ''
@@ -244,6 +244,7 @@ jobs:
           mkdir out
           (cd extension/dist && zip -rX "$GITHUB_WORKSPACE/out/connect-four-bga-extension-v$VERSION.zip" .)
           cp target/wasm32-unknown-unknown/release/c4web.wasm "out/c4web-v$VERSION.wasm"
+          cp target/wasm32-wasip1-threads/release/c4web.wasm "out/c4web-threads-v$VERSION.wasm"
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

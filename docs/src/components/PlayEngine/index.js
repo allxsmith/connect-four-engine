@@ -52,6 +52,7 @@ export default function PlayEngine() {
   const [engineNote, setEngineNote] = useState(null);
   const [error, setError] = useState(null);
   const [book, setBook] = useState(null);
+  const [threads, setThreads] = useState(null);
   const [hover, setHover] = useState(null);
 
   const clientRef = useRef(null);
@@ -65,7 +66,10 @@ export default function PlayEngine() {
     clientRef.current = client;
     client
       .request('version')
-      .then((v) => setBook(v.bookPositions))
+      .then((v) => {
+        setBook(v.bookPositions);
+        setThreads(v.threads || 1);
+      })
       .catch((e) => setError(e.message));
     return () => {
       client.dispose();
@@ -501,6 +505,8 @@ export default function PlayEngine() {
           <p className={styles.small}>
             Keys 1 to {cols === 10 ? '9 and 0' : cols} drop a disc. The engine
             runs in your browser
+            {threads !== null &&
+              (threads > 1 ? ` on ${threads} cores` : ' on one core')}
             {book !== null &&
               ` with its ${book.toLocaleString()}-position opening book`}
             ; nothing is sent anywhere.{' '}

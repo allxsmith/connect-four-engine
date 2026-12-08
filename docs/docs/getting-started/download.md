@@ -15,16 +15,17 @@ is always at the top.
 
 `X.Y.Z` is the release's version, the same in every file name.
 
-| File                                          | What it is                                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `c4-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz`  | `c4` for Linux on x86-64. Static, so it runs on any distribution.                       |
-| `c4-vX.Y.Z-aarch64-unknown-linux-musl.tar.gz` | `c4` for Linux on ARM64 (Raspberry Pi 4 and 5 with a 64-bit OS, ARM servers).           |
-| `c4-vX.Y.Z-aarch64-apple-darwin.tar.gz`       | `c4` for macOS on Apple silicon (M1 and later).                                         |
-| `c4-vX.Y.Z-x86_64-apple-darwin.tar.gz`        | `c4` for macOS on Intel.                                                                |
-| `c4-vX.Y.Z-x86_64-pc-windows-msvc.zip`        | `c4.exe` for Windows on x86-64.                                                         |
-| `connect-four-bga-extension-vX.Y.Z.zip`       | The [Chrome extension for Board Game Arena](./bga-extension.md), to load unpacked.      |
-| `c4web-vX.Y.Z.wasm`                           | The engine as a WebAssembly module, the one the [play page](./play-in-browser.md) runs. |
-| `SHA256SUMS`                                  | The SHA-256 checksum of every file above.                                               |
+| File                                          | What it is                                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `c4-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz`  | `c4` for Linux on x86-64. Static, so it runs on any distribution.                                                                     |
+| `c4-vX.Y.Z-aarch64-unknown-linux-musl.tar.gz` | `c4` for Linux on ARM64 (Raspberry Pi 4 and 5 with a 64-bit OS, ARM servers).                                                         |
+| `c4-vX.Y.Z-aarch64-apple-darwin.tar.gz`       | `c4` for macOS on Apple silicon (M1 and later).                                                                                       |
+| `c4-vX.Y.Z-x86_64-apple-darwin.tar.gz`        | `c4` for macOS on Intel.                                                                                                              |
+| `c4-vX.Y.Z-x86_64-pc-windows-msvc.zip`        | `c4.exe` for Windows on x86-64.                                                                                                       |
+| `connect-four-bga-extension-vX.Y.Z.zip`       | The [Chrome extension for Board Game Arena](./bga-extension.md), to load unpacked.                                                    |
+| `c4web-vX.Y.Z.wasm`                           | The engine as a WebAssembly module, the one the [play page](./play-in-browser.md) runs.                                               |
+| `c4web-threads-vX.Y.Z.wasm`                   | The same engine for several threads (shared memory, `wasm32-wasip1-threads`), the one the play page runs where it can use every core. |
+| `SHA256SUMS`                                  | The SHA-256 checksum of every file above.                                                                                             |
 
 Each `c4` archive holds the binary, the licence and the README. The opening
 book and the neural networks are built into the binary, so it needs no other
@@ -118,6 +119,14 @@ and the play page's
 [worker](https://github.com/allxsmith/connect-four-engine/blob/main/docs/src/components/PlayEngine/engine.worker.js)
 is a complete example of loading and calling it. It needs a browser with
 WebAssembly SIMD: Chrome 91, Firefox 89, Safari 16.4 or later.
+
+`c4web-threads-vX.Y.Z.wasm` speaks the same commands, plus `threads N`, and
+searches on several threads. It is a WASI module: it imports a shared memory
+(`env.memory`), a few WASI functions and WASI's `thread-spawn`, which
+[`web/js/wasi-threads.js`](https://github.com/allxsmith/connect-four-engine/blob/main/web/js/wasi-threads.js)
+provides in a browser or in Node, with a pool of workers for the threads. It
+needs a cross-origin isolated page; see
+[Every core](./play-in-browser.md#every-core).
 
 ## Builds between releases
 

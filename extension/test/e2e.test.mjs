@@ -121,6 +121,27 @@ async function untilGameEnds(page, ms = 150_000) {
   }));
 }
 
+test('the engine searches on every core, in the offscreen document', async () => {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/src/options.html`);
+  const ask = (cmd) =>
+    page.evaluate(
+      (c) => chrome.runtime.sendMessage({ type: 'engine', cmd: c }),
+      cmd
+    );
+  const cores = await page.evaluate(() =>
+    Math.min(navigator.hardwareConcurrency || 1, 8)
+  );
+  const version = await ask('version');
+  assert.equal(version.ok, true, JSON.stringify(version));
+  assert.equal(version.threads, cores, JSON.stringify(version));
+  if (cores > 1) assert.equal(version.threaded, true, JSON.stringify(version));
+  const search = await ask('analyse 9x9 300 5 5 5 5 4 6');
+  assert.equal(search.ok, true, JSON.stringify(search));
+  assert.ok(search.nodes > 0 && search.best >= 1, JSON.stringify(search));
+  await page.close();
+});
+
 test('rated, Arena and spectated tables stay off, with no way to switch on', async () => {
   for (const q of [
     { mode: 'Normal' },

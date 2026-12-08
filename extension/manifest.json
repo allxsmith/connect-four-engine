@@ -10,10 +10,12 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage"],
+  "permissions": ["storage", "offscreen"],
   "background": { "service_worker": "src/background.js", "type": "module" },
   "options_ui": { "page": "src/options.html", "open_in_tab": true },
   "action": { "default_title": "Connect Four engine helper: options" },
+  "cross_origin_embedder_policy": { "value": "require-corp" },
+  "cross_origin_opener_policy": { "value": "same-origin" },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },

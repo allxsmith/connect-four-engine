@@ -4,7 +4,8 @@
 // installable app: the manifest, the service worker, a reload with no network
 // that still plays, and the Install button as Chrome with an install dialog,
 // as a browser without one and as Safari on an iPhone.
-// Takes screenshots of the page along the way.
+// Last, the page with the headers the site sends: cross-origin isolated, so
+// the engine searches on every core. Takes screenshots along the way.
 //
 //   pnpm --filter docs build && pnpm --filter docs serve --port 3000 --no-open &
 //   pnpm --filter docs check:play [base-url] [out-dir]
@@ -71,6 +72,12 @@ try {
     );
     await waitStatus(page, /Your move/);
     check(true, 'the engine answers a move');
+    check(
+      /runs in your browser on one core/.test(
+        await page.locator('aside').textContent()
+      ),
+      'without cross-origin isolation the engine says it uses one core'
+    );
     await page.screenshot({ path: path.join(out, 'play-6x7-light.png') });
     await context.close();
   }
@@ -275,6 +282,54 @@ try {
     await page
       .getByRole('region', { name: 'Install the app' })
       .screenshot({ path: path.join(out, 'install-iphone.png') });
+    await context.close();
+  }
+
+  // 7. With the headers the site sends (docs/static/_headers), the page is
+  // cross-origin isolated and the engine searches on every core.
+  {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    await context.route('**/*', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({
+        response: res,
+        headers: {
+          ...res.headers(),
+          'cross-origin-opener-policy': 'same-origin',
+          'cross-origin-embedder-policy': 'require-corp',
+        },
+      });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+    });
+    await page.goto(`${base}/play`, { waitUntil: 'networkidle' });
+    check(
+      await page.evaluate(() => self.crossOriginIsolated),
+      'with the headers the play page is cross-origin isolated'
+    );
+    const cores = await page.evaluate(() =>
+      Math.min(navigator.hardwareConcurrency || 1, 8)
+    );
+    const want = cores > 1 ? `on ${cores} cores` : 'on one core';
+    await page
+      .locator('aside')
+      .filter({ hasText: want })
+      .waitFor({ timeout: TIMEOUT });
+    check(true, `the engine says it searches ${want}`);
+    await select(page, 'size', '6x7');
+    await select(page, 'rule', 'none');
+    await select(page, 'seat', 'second');
+    await waitStatus(page, /Your move/);
+    await page.getByRole('button', { name: 'Drop a disc in column 4' }).click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('aside ol li').length === 3,
+      null,
+      { timeout: TIMEOUT }
+    );
+    check(true, 'the engine on every core answers a move');
     await context.close();
   }
 

@@ -17,6 +17,7 @@ The engine is built in stages, each measured against the one before.
 | 3+    | A stronger search on one core: late move reductions, search options to compare changes     | Done ([#22](https://github.com/allxsmith/connect-four-engine/issues/22))                                                                                      |
 | Web   | The engine in the browser (WebAssembly), playable on this site                             | Done ([play](/play))                                                                                                                                          |
 | Web   | The play page as an installable app: home screen, full screen, offline                     | Done ([install](../getting-started/install-app.mdx))                                                                                                          |
+| Web   | The browser engine on every core: play page and extension                                  | Done ([every core](../getting-started/play-in-browser.md#every-core))                                                                                         |
 | 3+    | Self-play evaluation tuning: more data, search-backed targets, zugzwang features           | Done, no gain ([#25](https://github.com/allxsmith/connect-four-engine/issues/25))                                                                             |
 | 3+    | An endgame solver in play for 9x9 and 10x10                                                | Done ([#26](https://github.com/allxsmith/connect-four-engine/issues/26))                                                                                      |
 | 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Done on 9x9 ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)) and 10x10 ([#35](https://github.com/allxsmith/connect-four-engine/issues/35)) |
@@ -68,9 +69,9 @@ Done: the engine compiles to WebAssembly and runs on this site's
 See [Play in the browser](../getting-started/play-in-browser.md) for how it
 works. Tracked in [#3](https://github.com/allxsmith/connect-four-engine/issues/3).
 Still open: an analysis board (set up any position and see the engine's
-evaluation). The search on several threads (lazy SMP) runs only natively;
-the play page and the extension search on one thread (see
-[Play in the browser](../getting-started/play-in-browser.md)).
+evaluation). The play page and the extension search on every core, up to
+eight, with the same lazy SMP search as `c4` (see
+[Every core](../getting-started/play-in-browser.md#every-core)).
 
 The play page also installs as an app on a phone or a computer: it opens full
 screen from the home screen and plays offline, engine and opening book

@@ -17,6 +17,7 @@ cargo build --release
 cargo test --release
 cargo clippy --all-targets -- -D warnings
 cargo build --release --target wasm32-unknown-unknown -p connect-four-web
+cargo build --release --target wasm32-wasip1-threads -p connect-four-web
 
 pnpm install --frozen-lockfile
 pnpm gen:cli:check      # the CLI usage page matches engine/src/main.rs

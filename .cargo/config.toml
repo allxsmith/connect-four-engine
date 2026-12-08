@@ -11,3 +11,9 @@ rustflags = ["-C", "target-cpu=x86-64-v2"]
 # has it (Chrome 91, Firefox 89, Safari 16.4 and later).
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "target-feature=+simd128"]
+
+# The browser build for several threads: shared memory and atomics, with
+# std::thread through the WASI threads proposal (the web worker pool on the
+# play page and in the extension starts each thread). SIMD as above.
+[target.wasm32-wasip1-threads]
+rustflags = ["-C", "target-feature=+simd128"]

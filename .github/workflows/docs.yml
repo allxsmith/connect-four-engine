@@ -85,7 +85,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,wasm32-wasip1-threads
 
       # Where this build will be served, so canonical links, the sitemap,
       # robots.txt and llms.txt point at the right address. A pull request
@@ -140,6 +140,12 @@ jobs:
       - name: Play page works
         if: github.event_name == 'pull_request'
         run: pnpm --filter docs check:play http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
+      # The engine on every core against the engine on one, in Chromium with
+      # the site's isolation headers: the build for several threads loads and
+      # searches faster (docs/scripts/check-threads.mjs).
+      - name: Engine on every core
+        if: github.event_name == 'pull_request'
+        run: node docs/scripts/check-threads.mjs
       # The practice board's BGA-shaped table and its opponent, without the
       # extension (extension/test/practice.test.mjs tests it with the extension).
       - name: Practice board works

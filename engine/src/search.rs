@@ -31,6 +31,10 @@ const SOLVER_MB: usize = 64;
 #[cfg(target_arch = "wasm32")]
 const SOLVER_MB: usize = 16;
 
+/// Stack for each lazy SMP helper thread: the native default (2 MB).
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+const HELPER_STACK: usize = 2 << 20;
+
 /// [`SearchOptions::endgame`] value for "each board size's own threshold".
 pub const ENDGAME_AUTO: u32 = u32::MAX;
 
@@ -131,7 +135,9 @@ pub struct SearchOptions {
     pub two_way_hash: bool,
     /// Search threads sharing one hash table (lazy SMP). The first thread's
     /// result is played; the others fill the table, half of them one ply
-    /// deeper. Ignored in WebAssembly, which runs on one thread.
+    /// deeper. Ignored in the single-threaded WebAssembly build
+    /// (`wasm32-unknown-unknown`); the browser build for several threads
+    /// (`wasm32-wasip1-threads`) uses it.
     pub threads: u32,
     /// Endgame solver: with this many empty cells or fewer, the weak solver
     /// ([`crate::solver`]) first proves the position within part of the
@@ -289,8 +295,9 @@ pub struct Engine {
     book: Option<Arc<Book>>,
     /// Print one line per completed iteration to stderr.
     pub verbose: bool,
-    /// Helper threads' engines for lazy SMP, sharing `tt` (none in WebAssembly).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// Helper threads' engines for lazy SMP, sharing `tt` (none in the
+    /// single-threaded WebAssembly build).
+    #[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
     helpers: Vec<Engine>,
     /// Set when a helper should stop (the main thread has finished).
     abort: Option<Arc<AtomicBool>>,
@@ -481,13 +488,13 @@ impl Engine {
             }
             self.root_filter = Some(moves.clone());
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         let mut info = if self.options.threads > 1 && !board.is_over() {
             self.search_smp(board, limits)
         } else {
             self.search_thread(board, limits)
         };
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         let mut info = self.search_thread(board, limits);
         self.root_filter = None;
         if let Some((value, _, nodes)) = endgame {
@@ -536,7 +543,7 @@ impl Engine {
 
     /// Lazy SMP: helper threads search the same position into the shared
     /// table until the main thread, which keeps the limits, has finished.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     fn search_smp(&mut self, board: &Board, limits: Limits) -> SearchInfo {
         self.ensure_geometry(board.geometry());
         let helpers = self.options.threads as usize - 1;
@@ -572,9 +579,15 @@ impl Engine {
         let mut info = std::thread::scope(|s| {
             for h in helpers.iter_mut() {
                 h.abort = Some(Arc::clone(&abort));
-                s.spawn(move || {
-                    h.search_thread(board, Limits::default());
-                });
+                h.nodes = 0;
+                // An explicit stack: the browser build's threads have no guard
+                // page, and its default stack is smaller than a native one.
+                // A helper that can't start is left out; the search goes on.
+                let _ = std::thread::Builder::new()
+                    .stack_size(HELPER_STACK)
+                    .spawn_scoped(s, move || {
+                        h.search_thread(board, Limits::default());
+                    });
             }
             let info = self.search_thread(board, limits);
             abort.store(true, Relaxed);
@@ -803,6 +816,12 @@ impl Engine {
 
     #[inline]
     fn check_stop(&mut self) {
+        // A helper looks at the abort flag often, so the main thread waits
+        // little for its helpers once its own search is over; the clock is
+        // dearer to read (a call out of WebAssembly in the browser).
+        if self.nodes & 511 == 0 && self.abort.as_ref().is_some_and(|a| a.load(Relaxed)) {
+            self.stop = true;
+        }
         if self.nodes & 4095 == 0 {
             if let Some(d) = self.deadline {
                 if Instant::now() >= d {
@@ -813,9 +832,6 @@ impl Engine {
                 if self.nodes >= n {
                     self.stop = true;
                 }
-            }
-            if self.abort.as_ref().is_some_and(|a| a.load(Relaxed)) {
-                self.stop = true;
             }
         }
     }
