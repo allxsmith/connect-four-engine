@@ -140,6 +140,11 @@ jobs:
       - name: Play page works
         if: github.event_name == 'pull_request'
         run: pnpm --filter docs check:play http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
+      # The practice board's BGA-shaped table and its opponent, without the
+      # extension (extension/test/practice.test.mjs tests it with the extension).
+      - name: Practice board works
+        if: github.event_name == 'pull_request'
+        run: pnpm --filter docs check:practice http://localhost:3000 "$GITHUB_WORKSPACE/screenshots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'
         with:
