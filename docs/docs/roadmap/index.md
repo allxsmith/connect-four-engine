@@ -22,6 +22,7 @@ The engine is built in stages, each measured against the one before.
 | 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Done on 9x9 ([#27](https://github.com/allxsmith/connect-four-engine/issues/27))   |
 | 4     | An AlphaZero-style network trained from self-play                                          | Planned                                                                           |
 | 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                          |
+| Ship  | Releases: `c4` for Linux, macOS and Windows, the extension and the WebAssembly module      | Built ([download](../getting-started/download.md))                                |
 
 ## Stronger opening book
 

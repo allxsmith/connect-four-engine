@@ -30,6 +30,17 @@ pnpm --filter extension test      # unit tests
 pnpm --filter extension test:e2e  # browser tests (pnpm --filter extension exec playwright install chromium)
 ```
 
+## Releases
+
+A release is published by `.github/workflows/release.yml` when a tag `vX.Y.Z`
+is pushed: `c4` for Linux, macOS and Windows, the Chrome extension and the
+WebAssembly module, with `SHA256SUMS` and build provenance. Set the version
+first with `node scripts/version.mjs set X.Y.Z` (the tag has to match it). The
+steps are under "Cutting a release" in
+`docs/docs/getting-started/contributing.md`.
+
+## CI
+
 CI runs the same checks: the Rust job when `engine/`, `web/` or `Cargo.*`
 change, the docs job when `docs/`, the engine, `web/` or the pnpm files
 change (the site builds the engine for its play page), and the extension job

@@ -42,6 +42,7 @@ USAGE:
   c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
                 [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
+  c4 --version
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
 Columns are numbered from 1. Move lists are comma separated (4,4,5,10) or,

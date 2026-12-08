@@ -21,7 +21,18 @@ BGA forbids automated play, so it is for friendly games only.
 [connect4.allxsmith.com](https://connect4.allxsmith.com) (source in `docs/`). Run it locally with
 `pnpm install && pnpm docs`, or read the Markdown under `docs/docs/`.
 
+## Download
+
+Ready-built `c4` binaries for Linux, macOS and Windows, the Chrome extension
+and the WebAssembly module are on the
+[Releases page](https://github.com/allxsmith/connect-four-engine/releases),
+each with SHA-256 checksums in `SHA256SUMS` and signed build provenance. How
+to check them:
+[Download a release](https://connect4.allxsmith.com/docs/getting-started/download).
+
 ## Quick start
+
+Or build it from source:
 
 ```sh
 cargo build --release
@@ -46,6 +57,7 @@ opening book, tuning and the roadmap) is in the docs:
 | `web/`                                | The engine as a WebAssembly module, for the site's play page          |
 | `docs/`                               | The Docusaurus site                                                   |
 | `extension/`                          | Chrome extension: the engine on Board Game Arena, for friendly games  |
+| `scripts/version.mjs`                 | The version in every file, and the release tag check                  |
 | `Cargo.toml`                          | Cargo workspace (members: `engine`, `web`), shared release profile    |
 | `package.json`, `pnpm-workspace.yaml` | pnpm workspace for the docs site and the extension                    |
 
@@ -64,6 +76,7 @@ pnpm gen:cli                       # regenerate the CLI usage page from engine/s
 pnpm format                        # prettier for the docs
 pnpm --filter extension build      # the BGA extension, into extension/dist/
 pnpm --filter extension test       # its unit tests
+node scripts/version.mjs set 0.2.0 # set the version for a release (see CONTRIBUTING.md)
 ```
 
 ## Contributing

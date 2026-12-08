@@ -4,7 +4,9 @@ description: The c4 command line at a glance, with the commands you will use mos
 ---
 
 Everything the engine does is a `c4` command. Run them from the repository
-root after `cargo build --release`.
+root after `cargo build --release`, or use the `c4` from a
+[release download](../getting-started/download.md) (then it's `./c4`, not
+`./target/release/c4`).
 
 ```sh
 # Play against it on the Arena setup (9x9, swap rule), 1 second a move

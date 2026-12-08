@@ -47,6 +47,7 @@ USAGE:
   c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
                 [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
+  c4 --version
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
 Columns are numbered from 1. Move lists are comma separated (4,4,5,10) or,
@@ -189,6 +190,10 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() || raw[0] == "help" || raw[0] == "--help" || raw[0] == "-h" {
         print!("{USAGE}");
+        return;
+    }
+    if raw[0] == "--version" || raw[0] == "-V" || raw[0] == "version" {
+        println!("c4 {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if raw[0] == "tune" {

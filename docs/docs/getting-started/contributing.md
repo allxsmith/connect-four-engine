@@ -54,6 +54,43 @@ pnpm --filter extension test
 pnpm --filter extension test:e2e
 ```
 
+## Cutting a release
+
+Releases are built and published by the
+[Release workflow](https://github.com/allxsmith/connect-four-engine/actions/workflows/release.yml)
+(`.github/workflows/release.yml`) when a version tag is pushed. Nobody
+uploads files by hand.
+
+1. In a pull request, set the new version. It lives in `Cargo.toml`, the
+   extension's `manifest.json` and `package.json`, and `Cargo.lock`, and one
+   command changes them all:
+
+   ```sh
+   node scripts/version.mjs set 0.2.0
+   ```
+
+   Versions are plain `X.Y.Z` numbers (Chrome takes nothing else in an
+   extension's version).
+
+2. Merge it, then tag that commit on `main` and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. The workflow checks that the tag matches the version in the files (and
+   stops if it doesn't), builds `c4` for five platforms, the extension and
+   the WebAssembly module, writes `SHA256SUMS`, signs build provenance for
+   every file, and publishes the release with generated notes.
+   [Download a release](./download.md) lists the files.
+
+To try the whole build without releasing anything, click **Run workflow** on
+the Release workflow's page. A pull request that changes the workflow runs it
+the same way. Both keep the files and `SHA256SUMS` as a workflow artifact
+named `release-files`, and publish nothing.
+
 ## Measuring strength
 
 A change meant to make the engine stronger needs a match to show it, not just
