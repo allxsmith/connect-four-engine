@@ -6,6 +6,7 @@
 use c4engine::board::{parse_moves, Board, Geometry};
 use c4engine::search::{Engine, Limits, SearchOptions, ENDGAME_AUTO};
 use c4engine::solver::Wdl;
+use std::time::{Duration, Instant};
 
 /// (size, moves so far, proven result for the side to move, moves that keep it)
 const CASES: [(&str, &str, Wdl, &[usize]); 4] = [
@@ -88,6 +89,32 @@ fn a_budget_too_small_falls_back_to_the_search() {
     let info = e.search(&b, Limits::nodes(20_000));
     assert_eq!(info.proven, None);
     assert!(info.best_move.is_some());
+}
+
+#[test]
+fn a_solver_that_gives_up_still_leaves_the_move_on_time() {
+    // Too many empty cells to prove in half the budget: the solver gives up
+    // and the search must finish inside what is left of the hard limit,
+    // not start its own clock afresh.
+    let b = board("9x9", "8,3,9,9,1,4,5,5,4,4,6,7,4,5,5,7,8,7,7,5,3,5");
+    let mut e = with_solver(b.geometry(), 70);
+    let hard = Duration::from_millis(1000);
+    let start = Instant::now();
+    let info = e.search(
+        &b,
+        Limits {
+            time: Some(hard),
+            soft: Some(hard),
+            ..Limits::default()
+        },
+    );
+    let took = start.elapsed();
+    assert_eq!(info.proven, None);
+    assert!(info.best_move.is_some());
+    assert!(
+        took < hard + Duration::from_millis(150),
+        "took {took:?} on a {hard:?} limit"
+    );
 }
 
 #[test]
