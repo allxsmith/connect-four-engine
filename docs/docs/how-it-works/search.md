@@ -1,10 +1,11 @@
 ---
 title: Search
-description: Negamax alpha-beta with iterative deepening, late move reductions, a transposition table and Connect Four pruning.
+description: Negamax alpha-beta with iterative deepening, late move reductions, aspiration windows, a transposition table and Connect Four pruning.
 ---
 
 The search (`engine/src/search.rs`) is negamax alpha-beta with iterative
-deepening, principal variation search and late move reductions, backed by a
+deepening, principal variation search, late move reductions and aspiration
+windows, backed by a
 Zobrist-keyed transposition table (`engine/src/tt.rs`). It runs on one core,
 the same in the terminal, on the [play page](/play) and in the
 [BGA extension](../getting-started/bga-extension.md).
@@ -66,7 +67,7 @@ search can be measured against the search without it in one binary:
 | `lmr-moves`    | 3       | moves before this place in the list are never reduced                                                                 |
 | `lmr-depth`    | 3       | depth left from which a move can be reduced                                                                           |
 | `killers`      | off     | two killer moves per ply, ordered after threat-making moves                                                           |
-| `aspiration`   | 0 (off) | a window of this many points around the last score, widened on failure                                                |
+| `aspiration`   | 50      | a window of this many points around the last score, widened on failure (0 = off)                                      |
 | `two-way-hash` | off     | two hash entries per bucket, one for the deepest result, one newest                                                   |
 | `threads`      | 1       | search threads sharing one hash table (see below)                                                                     |
 | `endgame`      | auto    | prove the position first with this many empty cells or fewer: a number, `auto` (each size's own) or `off` (see below) |
@@ -104,6 +105,55 @@ reductions start at the fourth move.
 A two-entry bucket helps only when the hash table fills up, which a 64 MB
 table rarely does at BGA's clock. Killers mostly repeat what the history
 heuristic already knows on boards with at most ten columns.
+
+## Search tricks, round two
+
+Once the search ran on the neural-net evaluation and the endgame solver, the
+tricks that had not won in issue #22 were tried again, along with three new
+ones. Each was measured on its own against the default search of the day,
+9x9 with the swap rule, 0.1 s a move, both sides on the tuned evaluation and
+the built-in book, SPRT [0, 10] (at most 4,000 games). Only a trick that
+passed on 9x9 went on to 10x10.
+
+| Trick                                                                                                       | Board | Result (trick's score)                | SPRT [0, 10]   | Kept |
+| ----------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------- | -------------- | ---- |
+| Aspiration windows, 50 points (`aspiration=50`)                                                             | 9x9   | 51.7% of 3,680 games, +12 &pm; 11 Elo | H1 (better)    | yes  |
+| Aspiration windows, 50 points                                                                               | 10x10 | 53.7% of 1,444 games, +26 &pm; 18 Elo | H1             | yes  |
+| Killer moves (`killers=on`)                                                                                 | 9x9   | 49.6% of 3,608 games, -3 &pm; 11 Elo  | H0 (no better) | no   |
+| Threat extensions: a move that makes a new threat searched one ply deeper, up to half the depth on one line | 9x9   | 40.2% of 356 games, -69 &pm; 37 Elo   | H0             | no   |
+| Threat extensions, gentler: only with 2 plies or fewer left, once per line                                  | 9x9   | 43.8% of 576 games, -43 &pm; 29 Elo   | H0             | no   |
+| Internal iterative reduction: one ply less at a node with no hash move and 4 or more plies left             | 9x9   | 48.8% of 2,254 games, -8 &pm; 14 Elo  | H0             | no   |
+| Deeper late move reductions: two plies, not one, from the sixth move on with 6 or more plies left           | 9x9   | 50.6% of 4,000 games, +4 &pm; 11 Elo  | no decision    | no   |
+
+After pondering, the regrown books and the swap table reached `main`, the
+match was played again against that `main` (aspiration windows on against
+off, same binary, same settings):
+
+| Board | Result (aspiration windows' score)    | SPRT [0, 10]                |
+| ----- | ------------------------------------- | --------------------------- |
+| 9x9   | 51.2% of 4,000 games, +8 &pm; 11 Elo  | no decision (cap, LLR 1.47) |
+| 10x10 | 52.6% of 2,350 games, +18 &pm; 14 Elo | H1 (better)                 |
+
+On 9x9 the gain is smaller and not proven on its own; with the first match,
+7,680 games in all, it comes to about +10 Elo.
+
+Aspiration windows now win where they could not before, most likely because
+the networks give steadier scores from one iteration to the next, so a
+narrow window around the last score rarely fails and most iterations search
+less. The engine
+keeps them on by default (`SearchOptions::default` in
+`engine/src/search.rs`), so the command line, the play page and the BGA
+extension all use them.
+
+Threat extensions lose badly in Connect Four. The search already looks one
+ply further when a move leaves the opponent a single legal reply (a forced
+block), which covers the threats that matter at once; a threat higher up the
+board can wait many moves, and extending every such move costs whole plies
+of depth elsewhere. The history heuristic already orders moves well on
+boards with ten columns or fewer, so killer moves add nothing, and internal
+iterative reduction gave up more depth than it saved.
+Killers stay as an option (`killers=on`) for later tests; the other three
+were removed.
 
 ## Several threads (lazy SMP)
 

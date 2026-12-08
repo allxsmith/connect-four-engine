@@ -310,15 +310,17 @@ impl SearchOptions {
 impl Default for SearchOptions {
     /// The engine's search: `classic` plus every feature that won its own
     /// match (issue #22). So far that is late move reductions, from the
-    /// fourth move in the list with at least 3 plies left, and the endgame
+    /// fourth move in the list with at least 3 plies left, the endgame
     /// solver at each size's own threshold (issue #26), which only ever
-    /// narrows the choice to moves that keep a proven result, and the smart
-    /// time manager on a clock ([`crate::clock::MoveTimer`]). Killers,
-    /// aspiration windows and two-entry buckets did not win their matches
-    /// and stay off.
+    /// narrows the choice to moves that keep a proven result, aspiration
+    /// windows of 50 points, which won on 9x9 and 10x10 once the search used
+    /// the networks, and the smart time manager on a clock
+    /// ([`crate::clock::MoveTimer`]). Killers and two-entry buckets did not
+    /// win their matches and stay off.
     fn default() -> SearchOptions {
         SearchOptions {
             lmr: true,
+            aspiration: 50,
             endgame: ENDGAME_AUTO,
             time_manager: true,
             ..SearchOptions::classic()
