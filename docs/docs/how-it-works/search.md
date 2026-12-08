@@ -123,6 +123,18 @@ passed on 9x9 went on to 10x10.
 | Internal iterative reduction: one ply less at a node with no hash move and 4 or more plies left             | 9x9   | 48.8% of 2,254 games, -8 &pm; 14 Elo  | H0             | no   |
 | Deeper late move reductions: two plies, not one, from the sixth move on with 6 or more plies left           | 9x9   | 50.6% of 4,000 games, +4 &pm; 11 Elo  | no decision    | no   |
 
+After pondering, the regrown books and the swap table reached `main`, the
+match was played again against that `main` (aspiration windows on against
+off, same binary, same settings):
+
+| Board | Result (aspiration windows' score)    | SPRT [0, 10]                |
+| ----- | ------------------------------------- | --------------------------- |
+| 9x9   | 51.2% of 4,000 games, +8 &pm; 11 Elo  | no decision (cap, LLR 1.47) |
+| 10x10 | 52.6% of 2,350 games, +18 &pm; 14 Elo | H1 (better)                 |
+
+On 9x9 the gain is smaller and not proven on its own; with the first match,
+7,680 games in all, it comes to about +10 Elo.
+
 Aspiration windows now win where they could not before, most likely because
 the networks give steadier scores from one iteration to the next, so a
 narrow window around the last score rarely fails and most iterations search
