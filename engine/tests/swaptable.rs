@@ -189,27 +189,31 @@ fn built_in_table_covers_every_size_and_rule() {
     let book = Book::builtin();
     for geo in Geometry::bga_sizes() {
         for rule in [OpeningRule::Pie, OpeningRule::Swap] {
-            // The big boards have an opening of their own. Elsewhere the book
-            // may pick it: where it proves a draw (6x7 swap), or where the
-            // table's opening did worse than the book's (8x9, 9x8).
+            let size = (geo.rows, geo.cols);
+            // 10x10 has no table: with the regrown book, the table's
+            // decisions did worse than the book's against a bookless engine,
+            // so the book decides there.
+            if size == (10, 10) {
+                assert!(t.positions_of(geo, rule).is_empty(), "{geo} {rule}");
+                assert!(t.opening(geo, rule).is_none(), "{geo} {rule}");
+                continue;
+            }
+            // The table was measured with the built-in book.
+            assert!(t.applies(Some(&book), geo, rule), "{geo} {rule}");
+            // An opening of its own, or the book's: where the book proves a
+            // draw (6x7 swap), or where the table's opening did worse than
+            // the book's in matches (8x9, 9x8, 9x9 swap).
             if let Some(o) = t.opening(geo, rule) {
                 assert_eq!(o.len() as u32, rule.opening_drops());
                 Board::from_moves(geo, o).unwrap();
             } else {
-                assert!(
-                    geo.cols < 9 || geo.rows < 9,
-                    "{geo} {rule}: no opening in the table"
-                );
                 let draw = decision_positions(geo, rule)
                     .iter()
                     .any(|(_, b)| book.probe(b).is_some_and(|m| m.score == BookScore::Draw));
-                assert!(draw || geo.rows + geo.cols == 17, "{geo} {rule}");
+                let book_won =
+                    geo.rows + geo.cols == 17 || (size == (9, 9) && rule == OpeningRule::Swap);
+                assert!(draw || book_won, "{geo} {rule}: no opening in the table");
             }
-            // Where the built-in book changed after the table was measured
-            // (9x9 and 10x10 since the books were regrown), the table stands
-            // aside and the book decides, which
-            // `the_table_stands_aside_when_the_book_changed` covers; the
-            // checks below hold either way.
             // Every unproven decision position has a calibrated answer.
             for (m, b) in decision_positions(geo, rule) {
                 let Some(bm) = book.probe(&b) else { continue };

@@ -62,23 +62,24 @@ results of every decision position played out hundreds of times.
   hold there, so the engine goes back to the book's own score for that board
   until the table is measured again.
 
-| Size  | Pie opening | Swap opening          | Red's expected score  |
-| ----- | ----------- | --------------------- | --------------------- |
-| 6x7   | 5           | 1,1,2 (a proven draw) | 8% (pie)              |
-| 8x9   | 4 (book)    | 1,1,2 (book)          | from the book         |
-| 9x8   | 1 (book)    | 2,7,2 (book)          | from the book         |
-| 9x9   | 8           | 9,1,3                 | 59% (pie), 48% (swap) |
-| 10x10 | 6           | 6,10,6                | 52% (pie), 49% (swap) |
+| Size  | Pie opening | Swap opening          | Red's expected score |
+| ----- | ----------- | --------------------- | -------------------- |
+| 6x7   | 5           | 1,1,2 (a proven draw) | 8% (pie)             |
+| 8x9   | 4 (book)    | 1,1,2 (book)          | from the book        |
+| 9x8   | 1 (book)    | 2,7,2 (book)          | from the book        |
+| 9x9   | 7           | 1,1,9 (book)          | 58% (pie)            |
+| 10x10 | 3 (book)    | 2,2,2 (book)          | from the book        |
 
-On 8x9 and 9x8 the table's own openings did worse than the book's (on 8x9
-against the current engine, on 9x8 against an engine without the book), so
-the book still picks them there; the table still makes the switch decision.
+On 8x9, 9x8 and 9x9 swap the table's own openings did worse than the book's
+in matches, so the book still picks them there; the table still makes the
+switch decision. On 10x10 the table did worse against an engine without the
+book once the 10x10 book was regrown, so the book decides both.
 
 <Board
   size="9x9"
-  moves="9,1,3"
-  caption="The engine's swap opening on 9x9: the closest to an even game it measured."
+  moves="7"
+  caption="The engine's pie opening on 9x9: column 7, the closest to an even game it measured."
 />
 
-Run `c4 swap info --size 9x9 --rule swap` to see the table's choice, and
+Run `c4 swap info --size 9x9 --rule pie` to see the table's choice, and
 `c4 book info` for the book's.
