@@ -161,3 +161,11 @@ Count the positions reachable in N moves, to check the move generator.
 ```sh
 ./target/release/c4 perft --size 6x7 --depth 8
 ```
+
+## --version
+
+Print the engine's version, the same as the release it came from.
+
+```sh
+./target/release/c4 --version   # c4 0.1.0
+```

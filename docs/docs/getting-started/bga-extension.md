@@ -78,10 +78,27 @@ computer.
 It isn't in the Chrome Web Store. Load it into Chrome (or Edge, Brave and
 other Chromium browsers) from a folder, in one of two ways.
 
-**From a build you download.** Every run of the repository's
+**From a release (recommended).** Each
+[release](https://github.com/allxsmith/connect-four-engine/releases/latest)
+has the extension as `connect-four-bga-extension-vX.Y.Z.zip`, with
+`SHA256SUMS` beside it. Download both, check the zip, and unzip it into a
+folder of its own:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS        # Linux; prints "OK"
+shasum -a 256 --check --ignore-missing SHA256SUMS    # macOS; prints "OK"
+mkdir bga-extension && unzip connect-four-bga-extension-v*.zip -d bga-extension
+```
+
+On Windows, compare `Get-FileHash` in PowerShell with the zip's line in
+`SHA256SUMS`, then Extract All. [Download a release](./download.md#check-a-download)
+explains the checks.
+
+**Between releases**, every run of the
 [Extension workflow](https://github.com/allxsmith/connect-four-engine/actions/workflows/extension.yml)
-keeps the built extension as an artifact named `connect-four-bga-extension`
-for 30 days. Download it from a run on `main` and unzip it.
+on `main` keeps the extension it built as an artifact named
+`connect-four-bga-extension` for 30 days. It has no checksum; use it only to
+try a change that isn't released yet.
 
 **From source.** You need Node 22, pnpm and Rust with the WebAssembly target:
 
@@ -94,13 +111,15 @@ pnpm --filter extension build   # builds the engine, writes extension/dist/
 Then in Chrome:
 
 1. Open `chrome://extensions` and switch on **Developer mode** (top right).
-2. Click **Load unpacked** and pick the folder: the unzipped artifact, or
+2. Click **Load unpacked** and pick the folder: the unzipped release (the
+   folder with `manifest.json` in it), the unzipped artifact, or
    `extension/dist`.
 3. The options page opens. Read it, set what you want, and keep auto-play off
    until you've watched it suggest for a game or two.
 
-To update, rebuild or download again and click the reload arrow on the
-extension's card in `chrome://extensions`.
+To update, unzip the new release over the same folder (or rebuild), then
+click the reload arrow on the extension's card in `chrome://extensions`. Its
+version is on that card.
 
 ## First game
 

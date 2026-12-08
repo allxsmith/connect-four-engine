@@ -1,0 +1,318 @@
+name: Release
+
+# Releases automatically when work merged to main calls for it, and builds
+# everything a release ships:
+#
+#   c4-vX.Y.Z-<target>.tar.gz / .zip   the c4 command-line engine for Linux
+#                                      (static), macOS and Windows
+#   connect-four-bga-extension-vX.Y.Z.zip
+#                                      the Chrome extension, for Load unpacked
+#   c4web-vX.Y.Z.wasm                  the engine as a WebAssembly module
+#   SHA256SUMS                         a SHA-256 checksum for each file above
+#
+# Triggers:
+#   - a push to main (a merged pull request): semantic-release reads the
+#     commits since the last release (Conventional Commits: fix: is a patch,
+#     feat: a minor version, feat!: a major one; docs:, ci:, chore: and the
+#     like release nothing). If they call for a release, it tags the merged
+#     commit vX.Y.Z and opens a draft GitHub Release. It never pushes a
+#     commit, so main can be a protected branch. The jobs below check out the
+#     tag, write its version into Cargo.toml, Cargo.lock and the extension
+#     for the build (scripts/version.mjs set), build every file, checksum and
+#     attest them, attach them to the draft and publish it. Rules:
+#     release.config.mjs.
+#   - Run workflow in the Actions tab, and pull requests that change the
+#     release setup: build everything as a dry run and keep the files as a
+#     workflow artifact named release-files. Nothing is released.
+#
+# docs/docs/getting-started/download.md says what each file is and how to
+# check it; docs/docs/getting-started/contributing.md#releases says how
+# releases happen.
+#
+# Security: the build jobs run repo code with read-only access and no
+# secrets. The release job runs repo code with write access, but only on a
+# push to main, which is code already merged. The publish job runs no repo
+# code: it only downloads the built files and hands them to gh.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'release.config.mjs'
+      - 'scripts/version.mjs'
+
+# No workflow-level grants; each job takes exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  # Never cancel a release half made; a dry run can make way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Smaller downloads: no debug symbols in the shipped binaries.
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  # On a push to main: release if the commits call for one. Otherwise (pull
+  # requests, Run workflow): read the version in the files for a dry run.
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the tag, make the draft release
+      issues: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # semantic-release reads every commit and tag since the last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: github.event_name == 'push'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ github.event_name == 'push' && 'pnpm' || '' }}
+      - name: Install semantic-release
+        if: github.event_name == 'push'
+        run: pnpm install --frozen-lockfile
+      - name: Release if the commits call for one
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm exec semantic-release
+      # A release leaves its tag on HEAD, and the tag is the version. No tag
+      # means nothing to release; a dry run builds the version in the files.
+      - name: Read the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          VERSION=$(node scripts/version.mjs)
+          TAG=$(git tag --points-at HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$TAG" ]; then
+            VERSION=${TAG#v}
+            echo "Released $TAG: building it" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=true
+          elif [ "$EVENT" = "push" ]; then
+            echo "No release: no fix:, feat: or breaking commit since the last one" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=false
+          else
+            echo "Dry run of version $VERSION: nothing is released" >> "$GITHUB_STEP_SUMMARY"
+            BUILD=true
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "build=$BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+  cli:
+    name: c4 (${{ matrix.target }})
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux builds are static (musl): they run on any distribution.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+            run: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            run: true
+          - target: aarch64-apple-darwin
+            os: macos-15
+            run: true
+          # Built on Apple silicon for Intel Macs; it can't be run there.
+          - target: x86_64-apple-darwin
+            os: macos-15
+            run: false
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+            run: true
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: c4-v${{ needs.version.outputs.version }}-${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The release's tag, or this commit for a dry run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.version.outputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      # A release's version is its tag; main's files keep a placeholder.
+      - name: Write the release's version
+        if: needs.version.outputs.tag != ''
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/version.mjs set "$VERSION"
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET" -p connect-four-engine --bin c4
+      # The binary starts, knows its version, and finds a move with the
+      # built-in book and network.
+      - name: Smoke test
+        if: matrix.run
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          BIN="target/$TARGET/release/c4"
+          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          OUT=$("$BIN" --version | tr -d '\r')
+          echo "$OUT"
+          [ "$OUT" = "c4 $VERSION" ]
+          "$BIN" analyze --size 9x9 --moves 5 --depth 8
+      - name: Package (tar.gz)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir "$NAME"
+          cp "target/$TARGET/release/c4" LICENSE README.md "$NAME/"
+          tar -czf "$NAME.tar.gz" "$NAME"
+      - name: Package (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path $env:NAME | Out-Null
+          Copy-Item "target/$env:TARGET/release/c4.exe", LICENSE, README.md -Destination $env:NAME
+          Compress-Archive -Path $env:NAME -DestinationPath "$env:NAME.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-cli-${{ matrix.target }}
+          path: ${{ env.NAME }}.*
+          retention-days: 1
+          if-no-files-found: error
+
+  extension:
+    name: Chrome extension and WebAssembly module
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.version.outputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      # A release's version is its tag; main's files keep a placeholder.
+      - name: Write the release's version
+        if: needs.version.outputs.tag != ''
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/version.mjs set "$VERSION"
+      # Builds the engine to WebAssembly, then extension/dist/. The browser
+      # tests run in the Extension workflow on every change to main.
+      - name: Build the extension
+        run: pnpm --filter extension build
+      - name: Unit tests
+        run: pnpm --filter extension test
+      # The zip holds the extension folder's contents (manifest.json at the
+      # top), the layout Load unpacked and the Chrome Web Store both expect.
+      - name: Package
+        run: |
+          mkdir out
+          (cd extension/dist && zip -rX "$GITHUB_WORKSPACE/out/connect-four-bga-extension-v$VERSION.zip" .)
+          cp target/wasm32-unknown-unknown/release/c4web.wasm "out/c4web-v$VERSION.wasm"
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-extension-wasm
+          path: out/*
+          retention-days: 1
+          if-no-files-found: error
+
+  # Gathers every file and writes SHA256SUMS. Runs no repo code. For a dry
+  # run this artifact is the result to look at.
+  checksums:
+    name: Checksums
+    needs: [cli, extension]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: release
+          merge-multiple: true
+      - name: SHA256SUMS
+        working-directory: release
+        run: |
+          sha256sum -- * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          {
+            echo '### Release files'
+            echo '```'
+            ls -l
+            echo
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/
+          retention-days: 14
+          if-no-files-found: error
+
+  # semantic-release made the release as a draft; this adds the files and
+  # publishes it.
+  publish:
+    name: Publish the GitHub Release
+    needs: [version, checksums]
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # upload the files and publish the release
+      id-token: write # sign the build provenance
+      attestations: write # store it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      # A signed statement that these exact files were built by this
+      # workflow from this tag: `gh attestation verify FILE --repo
+      # allxsmith/connect-four-engine` checks it.
+      - name: Build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+      - name: Add the files and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

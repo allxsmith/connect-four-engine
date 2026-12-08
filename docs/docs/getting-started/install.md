@@ -3,6 +3,10 @@ title: Install and build
 description: Build the engine from source, run its tests, and run this docs site locally.
 ---
 
+To run the engine without building it, [download a release](./download.md):
+ready-built `c4` binaries for Linux, macOS and Windows, with SHA-256
+checksums. This page is for building it from source.
+
 The engine is a single Rust crate with no dependencies. You need a stable Rust
 toolchain ([rustup](https://rustup.rs) installs one) and Git.
 
@@ -33,6 +37,9 @@ The repository is a monorepo: the engine and this site live side by side.
 connect-four-engine/
 ├── engine/              the Rust crate: src/, tests/, book/ (the opening book)
 ├── web/                 the engine as a WebAssembly module, for the play page
+├── extension/           the Chrome extension for Board Game Arena
+├── scripts/             version.mjs: the version in every file
+├── release.config.mjs   semantic-release: when a merge makes a release
 ├── docs/                this site (Docusaurus)
 │   ├── docs/            the pages, in Markdown and MDX
 │   ├── src/             the theme, homepage, board components and play page
@@ -40,7 +47,7 @@ connect-four-engine/
 │                        build-wasm.mjs builds the engine for the browser
 ├── Cargo.toml           the Cargo workspace (members: engine, web)
 ├── package.json         pnpm scripts for the site
-└── pnpm-workspace.yaml  the pnpm workspace (packages: docs)
+└── pnpm-workspace.yaml  the pnpm workspace (packages: docs, extension)
 ```
 
 Every Cargo command works from the repository root, and the binary lands in
