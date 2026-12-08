@@ -15,6 +15,8 @@ use std::io::{self, BufRead, Write};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod prep_cli;
+
 const USAGE: &str = "\
 c4: a Connect Four engine for every Board Game Arena variant
 
@@ -73,7 +75,7 @@ as a sequential test decides whether A is elo0 or elo1 Elo stronger than B
 (--pairs is then a cap, 2000 by default).
 ";
 
-struct Args {
+pub(crate) struct Args {
     map: HashMap<String, String>,
     flags: Vec<String>,
 }
@@ -98,22 +100,22 @@ impl Args {
         }
         Ok(Args { map, flags })
     }
-    fn get(&self, k: &str) -> Option<&str> {
+    pub(crate) fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
     }
-    fn flag(&self, k: &str) -> bool {
+    pub(crate) fn flag(&self, k: &str) -> bool {
         self.flags.iter().any(|f| f == k)
     }
-    fn num<T: std::str::FromStr>(&self, k: &str, default: T) -> Result<T, String> {
+    pub(crate) fn num<T: std::str::FromStr>(&self, k: &str, default: T) -> Result<T, String> {
         match self.get(k) {
             Some(v) => v.parse().map_err(|_| format!("bad value for --{k}: {v}")),
             None => Ok(default),
         }
     }
-    fn size(&self, default: &str) -> Result<Geometry, String> {
+    pub(crate) fn size(&self, default: &str) -> Result<Geometry, String> {
         Geometry::parse(self.get("size").unwrap_or(default))
     }
-    fn rule(&self, default: &str) -> Result<OpeningRule, String> {
+    pub(crate) fn rule(&self, default: &str) -> Result<OpeningRule, String> {
         OpeningRule::parse(self.get("rule").unwrap_or(default))
     }
     fn limits(&self, default_time: f64) -> Result<Limits, String> {
@@ -136,7 +138,7 @@ impl Args {
         }
         Ok(l)
     }
-    fn engine(&self, geo: Geometry, weights: EvalWeights) -> Result<Engine, String> {
+    pub(crate) fn engine(&self, geo: Geometry, weights: EvalWeights) -> Result<Engine, String> {
         self.engine_with_book(geo, weights, "book")
     }
     fn engine_with_book(
@@ -174,7 +176,7 @@ impl Args {
     }
 }
 
-fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
+pub(crate) fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
     match spec {
         "none" | "off" => Ok(None),
         "builtin" | "on" => Ok(Some(Book::builtin())),
@@ -182,7 +184,7 @@ fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
     }
 }
 
-fn weights_named(spec: &str, geo: Geometry) -> Result<EvalWeights, String> {
+pub(crate) fn weights_named(spec: &str, geo: Geometry) -> Result<EvalWeights, String> {
     EvalWeights::from_spec(spec, geo)
 }
 
@@ -190,6 +192,10 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() || raw[0] == "help" || raw[0] == "--help" || raw[0] == "-h" {
         print!("{USAGE}");
+        print!(
+            "\nPreparing for one opponent from their past games:\n{}",
+            prep_cli::USAGE
+        );
         return;
     }
     if raw[0] == "--version" || raw[0] == "-V" || raw[0] == "version" {
@@ -200,6 +206,15 @@ fn main() {
         let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("");
         let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
         if let Err(e) = Args::parse(rest).and_then(|args| cmd_tune(sub, &args)) {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if raw[0] == "prep" {
+        let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("");
+        let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
+        if let Err(e) = Args::parse(rest).and_then(|args| prep_cli::run(sub, &args)) {
             eprintln!("error: {e}");
             std::process::exit(2);
         }
@@ -464,7 +479,7 @@ fn cmd_selfplay(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-fn default_threads() -> usize {
+pub(crate) fn default_threads() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)

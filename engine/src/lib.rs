@@ -8,6 +8,7 @@
 //! * [`eval`]: the evaluation, a weighted sum of features (windows, threats, parity, centre).
 //! * [`nnue`]: the small neural-network evaluation and its training.
 //! * [`opening`]: BGA's opening rules (none, pie, swap) and the game flow.
+//! * [`prep`]: preparing for one opponent from their past games (steer into their slips).
 //! * [`book`]: the opening book (format, lookup with mirror symmetry).
 //! * [`bookgen`]: building the book by deep offline search.
 //! * [`bookgrow`]: growing deep 9x9 and 10x10 lines best-first, with negamax backup.
@@ -24,6 +25,7 @@ pub mod clock;
 pub mod eval;
 pub mod nnue;
 pub mod opening;
+pub mod prep;
 pub mod search;
 pub mod selfplay;
 pub mod solver;
