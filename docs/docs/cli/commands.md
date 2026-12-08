@@ -40,7 +40,7 @@ names the proven result, for example `(endgame solver: win)`. It starts at
 `endgame=40` moves the threshold
 ([The endgame solver in play](../how-it-works/search.md#the-endgame-solver-in-play)).
 
-On 9x9 the search scores positions with a small neural network;
+On 9x9 and 10x10 the search scores positions with a small neural network;
 `--eval classic` (on `play`, `analyze` and `bench` too) uses the weighted
 features instead, and `--eval my.net` a network from `c4 tune net`
 ([Neural evaluation](../how-it-works/neural-eval.md)).
@@ -86,8 +86,9 @@ or `classic`, with options such as `lmr=off`; see
 [Search options](../how-it-works/search.md#search-options).
 
 `--a-eval` and `--b-eval` choose the evaluation (`net`, `classic` or a
-network file). With the tuned weights the default is the network on 9x9;
-any other weights, and every other size, use the weighted features.
+network file). With the tuned weights the default is the size's network on
+9x9 and 10x10; any other weights, and the other sizes, use the weighted
+features.
 
 ```sh
 # The network against the weighted features.

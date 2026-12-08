@@ -27,7 +27,7 @@ is always at the top.
 | `SHA256SUMS`                                  | The SHA-256 checksum of every file above.                                               |
 
 Each `c4` archive holds the binary, the licence and the README. The opening
-book and the neural network are built into the binary, so it needs no other
+book and the neural networks are built into the binary, so it needs no other
 files. The x86-64 builds need a processor from about 2009 or later (one with
 the POPCNT instruction), which is every x86-64 computer still in use.
 

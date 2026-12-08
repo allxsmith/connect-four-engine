@@ -205,8 +205,11 @@ but with books:
 
 ## Next
 
-- A small neural network evaluation
-  ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)), trained
-  on the round 3 positions and their search scores.
+- A small neural network evaluation, trained on the round 3 positions and
+  their search scores: done on 9x9
+  ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)) and on
+  10x10 with deeper games
+  ([#35](https://github.com/allxsmith/connect-four-engine/issues/35)). See
+  [Neural evaluation](./neural-eval.md).
 - Longer SPSA runs at deeper searches could add a little more, at a few
   hours of games each.
