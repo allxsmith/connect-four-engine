@@ -38,7 +38,8 @@ connect-four-engine/
 ├── engine/              the Rust crate: src/, tests/, book/ (the opening book)
 ├── web/                 the engine as a WebAssembly module, for the play page
 ├── extension/           the Chrome extension for Board Game Arena
-├── scripts/             version.mjs: the version, and checks a release tag
+├── scripts/             version.mjs: the version in every file
+├── release.config.mjs   semantic-release: when a merge makes a release
 ├── docs/                this site (Docusaurus)
 │   ├── docs/            the pages, in Markdown and MDX
 │   ├── src/             the theme, homepage, board components and play page

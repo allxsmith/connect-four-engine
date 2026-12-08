@@ -57,6 +57,7 @@ opening book, tuning and the roadmap) is in the docs:
 | `web/`                                | The engine as a WebAssembly module, for the site's play page          |
 | `docs/`                               | The Docusaurus site                                                   |
 | `extension/`                          | Chrome extension: the engine on Board Game Arena, for friendly games  |
+| `release.config.mjs`                  | semantic-release: when a merge makes a release, and its notes         |
 | `scripts/version.mjs`                 | The version in every file, and the release tag check                  |
 | `Cargo.toml`                          | Cargo workspace (members: `engine`, `web`), shared release profile    |
 | `package.json`, `pnpm-workspace.yaml` | pnpm workspace for the docs site and the extension                    |
@@ -76,12 +77,14 @@ pnpm gen:cli                       # regenerate the CLI usage page from engine/s
 pnpm format                        # prettier for the docs
 pnpm --filter extension build      # the BGA extension, into extension/dist/
 pnpm --filter extension test       # its unit tests
-node scripts/version.mjs set 0.2.0 # set the version for a release (see CONTRIBUTING.md)
+node scripts/version.mjs           # the version in Cargo.toml and the extension
 ```
 
 ## Contributing
 
-Every change keeps the docs current: see `CONTRIBUTING.md`.
+Every change keeps the docs current, and commit messages follow
+[Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`,
+`docs:` ...), which decide when a release goes out: see `CONTRIBUTING.md`.
 
 ## License
 

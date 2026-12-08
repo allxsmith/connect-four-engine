@@ -5,7 +5,9 @@ description: Ready-built downloads of the c4 engine for Linux, macOS and Windows
 
 Each release on the repository's
 [Releases page](https://github.com/allxsmith/connect-four-engine/releases)
-has the engine ready to run, so you don't need Rust to use it. The
+has the engine ready to run, so you don't need Rust to use it. A new release
+comes out by itself when a fix or a feature is merged
+([how](./contributing.md#releases)), with notes on what changed. The
 [latest release](https://github.com/allxsmith/connect-four-engine/releases/latest)
 is always at the top.
 
