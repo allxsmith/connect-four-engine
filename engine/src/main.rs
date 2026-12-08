@@ -9,6 +9,7 @@ use c4engine::eval::{EvalWeights, FEATURE_NAMES};
 use c4engine::opening::{choose_action, Action, Game, OpeningRule, Outcome, Seat};
 use c4engine::search::{describe_score, Engine, Limits, PonderMode, SearchOptions};
 use c4engine::selfplay::{play_match_parallel, MatchConfig, Rng, Sprt, SprtVerdict};
+use c4engine::swaptable::{self, parse_list, show_list, Measured, SwapTable};
 use c4engine::tune::{self, fit, generate, FitConfig, GenConfig as TuneGen};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
@@ -35,7 +36,7 @@ USAGE:
                 [--budget 1000] [--minutes M] [--batch 16] [--threads 1] [--hash 64]
                 [--scale 60] [--ply-cost 1] [--swap-offset 0] [--pie-offset 3]
                 [--standard-offset 3] [--cutoff 600] [--full 3] [--max-ply 40]
-                [--share-hash on|off]
+                [--share-hash on|off] [--eval net|classic|PATH]
   c4 book info  [--book PATH]
   c4 book copy  --book PATH --from PATH --size 6x7[,9x9...]  (replace sections)
   c4 tune gen   --size 9x9 --out FILE [--games 1000] [--nodes 20000] [--random 2-8]
@@ -47,6 +48,13 @@ USAGE:
   c4 tune net   --size 9x9 --data FILE[,FILE...] --out NET [--hidden 64] [--epochs 10]
                 [--batch 1024] [--lr 0.001] [--lambda 0.5] [--threads 4] [--seed 1]
   c4 book probe --size 9x9 [--moves 5,5] [--book PATH]
+  c4 swap measure --size 9x9 --rule swap --state PATH [--games 32] [--nodes 40000]
+                [--opponent nobook|book] [--select all|close:K|abs:S|top:K]
+                [--rank-with PATH[,PATH...]]
+                [--moves 2,2,5/1,1,2] [--threads N] [--hash 16]
+  c4 swap build --state PATH[,PATH...] [--out engine/book/swap.txt] [--book PATH]
+                [--book-opening 8x9:pie,8x9:swap]
+  c4 swap info  [--table PATH] [--size 9x9] [--rule swap]
   c4 --version
 
 Sizes are rows x columns, as BGA writes them: 6x7, 8x9, 9x8, 9x9, 10x10.
@@ -70,8 +78,12 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   buckets and the endgame solver),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
-  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder and
-  --b-ponder set each side's.
+  --swap-table builtin|none|PATH (measured pie and swap results that decide
+  the switch and the first player's opening; the built-in one by default).
+  In a match, --a-book, --b-book, --a-search, --b-search, --a-ponder,
+  --b-ponder, --a-swap-table and --b-swap-table set each side's, and
+  --openings FILE plays the openings in FILE (one move list per line) in turn
+  instead of random ones.
 
 Matches use every core unless --threads says otherwise (half the cores when
 a side ponders, which needs --time or --clock), and play the same
@@ -164,6 +176,17 @@ impl Args {
                 "builtin"
             });
         e.set_book(load_book(spec)?);
+        // --swap-table for every engine; in a match --a-swap-table and --b-swap-table.
+        let table_key = key.replace("book", "swap-table");
+        let table_spec = self
+            .get(&table_key)
+            .or_else(|| self.get("swap-table"))
+            .unwrap_or(if self.flag("no-swap-table") {
+                "none"
+            } else {
+                "builtin"
+            });
+        e.set_swap_table(load_swap_table(table_spec)?);
         // --search for every engine; in a match --a-search and --b-search.
         let search_key = key.replace("book", "search");
         if let Some(spec) = self.get(&search_key).or_else(|| self.get("search")) {
@@ -209,6 +232,30 @@ fn load_book(spec: &str) -> Result<Option<Arc<Book>>, String> {
     }
 }
 
+fn load_swap_table(spec: &str) -> Result<Option<Arc<SwapTable>>, String> {
+    match spec {
+        "none" | "off" => Ok(None),
+        "builtin" | "on" => Ok(Some(SwapTable::builtin())),
+        path => Ok(Some(Arc::new(SwapTable::load(path)?))),
+    }
+}
+
+/// Openings for `c4 match --openings`: one move list per line (1-based
+/// columns, comma separated); blank lines and lines starting with # skipped.
+fn read_openings(path: &str) -> Result<Vec<Vec<usize>>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let v: Vec<Vec<usize>> = text
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| parse_list(l.split_whitespace().next().unwrap_or("")))
+        .collect::<Result<_, _>>()?;
+    if v.is_empty() {
+        return Err(format!("{path} has no openings"));
+    }
+    Ok(v)
+}
+
 fn weights_named(spec: &str, geo: Geometry) -> Result<EvalWeights, String> {
     EvalWeights::from_spec(spec, geo)
 }
@@ -227,6 +274,23 @@ fn main() {
         let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("");
         let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
         if let Err(e) = Args::parse(rest).and_then(|args| cmd_tune(sub, &args)) {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if raw[0] == "swap" {
+        let sub = raw.get(1).map(|s| s.as_str()).unwrap_or("info");
+        let rest = if raw.len() > 2 { &raw[2..] } else { &[] };
+        let result = Args::parse(rest).and_then(|args| match sub {
+            "measure" => cmd_swap_measure(&args),
+            "build" => cmd_swap_build(&args),
+            "info" => cmd_swap_info(&args),
+            other => Err(format!(
+                "unknown swap command '{other}' (measure, build or info)"
+            )),
+        });
+        if let Err(e) = result {
             eprintln!("error: {e}");
             std::process::exit(2);
         }
@@ -541,6 +605,10 @@ fn cmd_match(args: &Args) -> Result<(), String> {
         timing,
         pairs,
         random_plies: args.num("random", 4)?,
+        openings: match args.get("openings") {
+            Some(path) => read_openings(path)?,
+            None => vec![],
+        },
         seed: args.num("seed", 7)?,
         threads,
         sprt,
@@ -1034,9 +1102,16 @@ fn cmd_book_grow(args: &Args) -> Result<(), String> {
         "off" => false,
         other => return Err(format!("--share-hash takes on or off, not '{other}'")),
     };
+    if let Some(spec) = args.get("eval") {
+        cfg.eval = c4engine::search::EvalKind::parse(spec)?;
+    }
     eprintln!(
-        "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, state {state_path}",
-        cfg.depth, cfg.budget, cfg.batch, cfg.threads
+        "growing {geo}: depth {}, budget {} positions, batch {}, {} threads, eval {}, state {state_path}",
+        cfg.depth,
+        cfg.budget,
+        cfg.batch,
+        cfg.threads,
+        args.get("eval").unwrap_or("net")
     );
     // Positions a stopped build was expanding, saved next to the state so
     // it resumes exactly where it was.
@@ -1180,6 +1255,397 @@ fn cmd_book_probe(args: &Args) -> Result<(), String> {
         child.play(c);
         if let Some(e) = book.probe(&child) {
             println!("  {:>2}: {} (depth {})", c + 1, e.score, e.depth);
+        }
+    }
+    Ok(())
+}
+
+/// Red's score from the book at a decision position, and whether it is proven.
+fn book_red(book: &Book, b: &Board) -> Option<(i32, bool)> {
+    let m = book.probe(b)?;
+    Some((
+        swaptable::red_eval_of_book(m.score, b.plies()),
+        m.score.is_proven(),
+    ))
+}
+
+/// How good a decision position is for the first player, who placed the
+/// discs: the opponent takes the better colour, so it is the engine's own
+/// score from the position less how far Red's score is from even.
+fn opening_value(table: &SwapTable, book: &Book, b: &Board) -> Option<(f64, f64)> {
+    let m = table.measured(b)?;
+    let red = table.red_score(b, book_red(book, b).map(|(s, _)| s))?;
+    Some((m.our_score() - (red - 0.5).abs(), red))
+}
+
+/// Fit and set the calibration of one size and rule from the measured
+/// positions, if there are enough of them.
+fn calibrate(
+    table: &mut SwapTable,
+    book: &Book,
+    geo: Geometry,
+    rule: OpeningRule,
+) -> Option<swaptable::Calibration> {
+    let points: Vec<(i32, Measured)> = table
+        .positions_of(geo, rule)
+        .iter()
+        .filter_map(|(m, x)| {
+            let b = Board::from_moves(geo, m).ok()?;
+            let (s, proven) = book_red(book, &b)?;
+            (!proven).then_some((s, *x))
+        })
+        .collect();
+    // A fit needs enough positions, and a score that means more for Red
+    // should never mean less (pie has only a handful, all measured).
+    let calib = swaptable::fit_calibration(&points).filter(|c| points.len() >= 20 && c.b > 0.0);
+    if let Some(c) = calib {
+        table.set_calibration(geo, rule, c);
+    }
+    calib
+}
+
+fn save_table(t: &SwapTable, path: &str) -> Result<(), String> {
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, t.to_text()).map_err(|e| format!("cannot write {tmp}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot write {path}: {e}"))
+}
+
+fn cmd_swap_measure(args: &Args) -> Result<(), String> {
+    let geo = args.size("9x9")?;
+    let rule = args.rule("swap")?;
+    if rule == OpeningRule::Standard {
+        return Err("--rule must be pie or swap".into());
+    }
+    let state = args
+        .get("state")
+        .ok_or("--state PATH is required")?
+        .to_string();
+    // Even, so the engine plays each colour equally often.
+    let target: u32 = args.num::<u32>("games", 32)?.div_ceil(2) * 2;
+    let nodes: u64 = args.num("nodes", 40_000)?;
+    let threads: usize = args.num("threads", default_threads())?;
+    let hash: usize = args.num("hash", 16)?;
+    let book = book_from_args(args)?;
+    let mut table = if std::path::Path::new(&state).exists() {
+        SwapTable::load(&state)?
+    } else {
+        SwapTable::new()
+    };
+    let all = swaptable::decision_positions(geo, rule);
+    let mut chosen: Vec<(Vec<usize>, Board)> = match args.get("moves") {
+        Some(list) => list
+            .split('/')
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                let m = parse_list(s.trim())?;
+                let b = Board::from_moves(geo, &m)?;
+                if b.plies() != rule.opening_drops() {
+                    return Err(format!("{s} is not a {rule} decision position"));
+                }
+                Ok((m, b))
+            })
+            .collect::<Result<_, String>>()?,
+        None => all,
+    };
+    // Proven positions need no games: the book is exact there.
+    chosen.retain(|(_, b)| !book_red(&book, b).is_some_and(|(_, proven)| proven));
+    let select = args.get("select").unwrap_or("all");
+    let score = |b: &Board| book_red(&book, b).map(|(s, _)| s.abs()).unwrap_or(i32::MAX);
+    if let Some(k) = select.strip_prefix("close:") {
+        let k: usize = k.parse().map_err(|_| format!("bad --select {select}"))?;
+        chosen.sort_by_key(|(m, b)| (score(b), m.clone()));
+        chosen.truncate(k);
+    } else if let Some(s) = select.strip_prefix("abs:") {
+        let s: i32 = s.parse().map_err(|_| format!("bad --select {select}"))?;
+        chosen.retain(|(_, b)| score(b) <= s);
+    } else if let Some(k) = select.strip_prefix("top:") {
+        // The K best openings for the first player by what is measured so far.
+        let k: usize = k.parse().map_err(|_| format!("bad --select {select}"))?;
+        // --rank-with adds other state files (say, the other opponent's) to
+        // the ranking only; games still go into --state.
+        let mut t = table.clone();
+        for path in args
+            .get("rank-with")
+            .unwrap_or("")
+            .split(',')
+            .filter(|p| !p.is_empty())
+        {
+            for (m, x) in SwapTable::load(path)?.positions_of(geo, rule) {
+                t.add_position(geo, &m, x)?;
+            }
+        }
+        calibrate(&mut t, &book, geo, rule);
+        let mut ranked: Vec<(f64, Vec<usize>, Board)> = chosen
+            .iter()
+            .filter_map(|(m, b)| Some((opening_value(&t, &book, b)?.0, m.clone(), *b)))
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        chosen = ranked.into_iter().take(k).map(|(_, m, b)| (m, b)).collect();
+    } else if select != "all" {
+        return Err(format!(
+            "bad --select {select} (all, close:K, abs:S or top:K)"
+        ));
+    }
+    let jobs: Vec<(Vec<usize>, u32, u32)> = chosen
+        .iter()
+        .filter_map(|(m, b)| {
+            let have = table.measured(b).map(|x| x.games).unwrap_or(0);
+            (have < target).then(|| (m.clone(), have, target))
+        })
+        .collect();
+    let total: u32 = jobs.iter().map(|(_, a, b)| b - a).sum();
+    eprintln!(
+        "{geo} {rule}: {} positions selected, {} need games, {total} games to play ({nodes} nodes a move, {threads} threads)",
+        chosen.len(),
+        jobs.len()
+    );
+    let t = Instant::now();
+    let mut done = 0u32;
+    let mut err = None;
+    let us_book = if book.is_empty() {
+        None
+    } else {
+        Some(Arc::new(book.clone()))
+    };
+    let opponent_has_book = match args.get("opponent").unwrap_or("nobook") {
+        "nobook" => false,
+        "book" => true,
+        o => return Err(format!("bad --opponent {o} (book or nobook)")),
+    };
+    swaptable::measure(
+        geo,
+        &jobs,
+        us_book,
+        opponent_has_book,
+        nodes,
+        threads,
+        hash,
+        |i, red, ours| {
+            let m = Measured {
+                games: 1,
+                red_half_points: red,
+                our_half_points: ours,
+            };
+            if let Err(e) = table.add_position(geo, &jobs[i].0, m) {
+                err.get_or_insert(e);
+            }
+            done += 1;
+            if done.is_multiple_of(100) || done == total {
+                if let Err(e) = save_table(&table, &state) {
+                    err.get_or_insert(e);
+                }
+                eprintln!("  {done}/{total} games, {:.0}s", t.elapsed().as_secs_f64());
+            }
+        },
+    );
+    if let Some(e) = err {
+        return Err(e);
+    }
+    save_table(&table, &state)?;
+    Ok(())
+}
+
+fn cmd_swap_build(args: &Args) -> Result<(), String> {
+    let states = args
+        .get("state")
+        .ok_or("--state PATH[,PATH...] is required")?;
+    let out = args
+        .get("out")
+        .unwrap_or("engine/book/swap.txt")
+        .to_string();
+    let book = book_from_args(args)?;
+    let book_openings: Vec<String> = args
+        .get("book-opening")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim().to_string())
+        .collect();
+    let mut table = SwapTable::new();
+    for path in states.split(',') {
+        let t = SwapTable::load(path)?;
+        for geo in Geometry::bga_sizes() {
+            for rule in [OpeningRule::Pie, OpeningRule::Swap] {
+                for (m, x) in t.positions_of(geo, rule) {
+                    table.add_position(geo, &m, x)?;
+                }
+            }
+        }
+    }
+    for geo in Geometry::bga_sizes() {
+        for rule in [OpeningRule::Pie, OpeningRule::Swap] {
+            let measured = table.positions_of(geo, rule);
+            if measured.is_empty() {
+                continue;
+            }
+            let calib = calibrate(&mut table, &book, geo, rule);
+            // The results hold only for this book: the engine stands the table
+            // aside for this size and rule when it plays with another one.
+            table.set_book(geo, rule, &book);
+            // The first player's opening: if the book proves a draw for some
+            // decision position, the book's own choice is already exact.
+            let proven_draw = swaptable::decision_positions(geo, rule)
+                .iter()
+                .any(|(_, b)| {
+                    book.probe(b)
+                        .is_some_and(|m| m.score == c4engine::book::BookScore::Draw)
+                });
+            if proven_draw {
+                eprintln!("{geo} {rule}: the book proves a draw, so the book picks the opening");
+                continue;
+            }
+            // --book-opening 8x9:pie,8x9:swap leaves those openings to the book
+            // (where the table's opening lost a match to the book's).
+            if book_openings.contains(&format!("{geo}:{rule}")) {
+                eprintln!("{geo} {rule}: --book-opening, so the book picks the opening");
+                continue;
+            }
+            // Of the positions with the most games (the finalists), the best
+            // for the first player.
+            let most = measured.iter().map(|(_, x)| x.games).max().unwrap_or(0);
+            let min_games = (most * 3 / 4).max(1);
+            let best = measured
+                .iter()
+                .filter(|(_, x)| x.games >= min_games)
+                .filter_map(|(m, x)| {
+                    let b = Board::from_moves(geo, m).ok()?;
+                    let (v, p) = opening_value(&table, &book, &b)?;
+                    Some((v, m.clone(), x.games, p))
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)).then(b.1.cmp(&a.1)));
+            if let Some((_, m, games, p)) = best {
+                let ours = table
+                    .measured(&Board::from_moves(geo, &m)?)
+                    .map(|x| x.our_score())
+                    .unwrap_or(0.5);
+                eprintln!(
+                    "{geo} {rule}: opening {} (Red {:.1}%, the engine {:.1}%, over {games} games){}",
+                    show_list(&m),
+                    100.0 * p,
+                    100.0 * ours,
+                    match calib {
+                        Some(c) => format!(
+                            ", even at book score {:+.0}, fit worth {:.0} games",
+                            c.even_at(),
+                            c.weight
+                        ),
+                        None => String::new(),
+                    }
+                );
+                table.set_opening(geo, rule, m);
+            }
+        }
+    }
+    save_table(&table, &out)?;
+    println!("wrote {out}");
+    Ok(())
+}
+
+fn cmd_swap_info(args: &Args) -> Result<(), String> {
+    let table = match args.get("table") {
+        Some(p) => SwapTable::load(p)?,
+        None => (*SwapTable::builtin()).clone(),
+    };
+    let book = book_from_args(args)?;
+    let sizes: Vec<Geometry> = match args.get("size") {
+        Some(s) => vec![Geometry::parse(s)?],
+        None => Geometry::bga_sizes().to_vec(),
+    };
+    let rules = match args.get("rule") {
+        Some(r) => vec![OpeningRule::parse(r)?],
+        None => vec![OpeningRule::Pie, OpeningRule::Swap],
+    };
+    for geo in sizes {
+        for &rule in &rules {
+            let all = swaptable::decision_positions(geo, rule);
+            let measured = table.positions_of(geo, rule);
+            let games: u32 = measured.iter().map(|(_, x)| x.games).sum();
+            println!(
+                "{geo} {rule}: {} decision positions, {} measured ({games} games)",
+                all.len(),
+                measured.len()
+            );
+            if !measured.is_empty() && !table.applies(Some(&book), geo, rule) {
+                println!(
+                    "  measured with another book: the engine plays this size and rule from the book until it is measured again"
+                );
+            }
+            if let Some(c) = table.calibration(geo, rule) {
+                println!(
+                    "  calibration: even at book score {:+.0} for Red, fit worth {:.0} games",
+                    c.even_at(),
+                    c.weight
+                );
+            }
+            let describe = |m: &[usize]| -> Result<String, String> {
+                let b = Board::from_moves(geo, m)?;
+                let red = book_red(&book, &b).map(|(s, _)| s);
+                Ok(match (table.red_score(&b, red), table.measured(&b)) {
+                    (Some(p), Some(x)) => format!(
+                        "Red expects {:.1}%, the engine scored {:.1}% over {} games, book says {:+} for Red",
+                        100.0 * p,
+                        100.0 * x.our_score(),
+                        x.games,
+                        red.unwrap_or(0)
+                    ),
+                    (Some(p), None) => format!(
+                        "Red expects {:.1}% (from the book score {:+})",
+                        100.0 * p,
+                        red.unwrap_or(0)
+                    ),
+                    _ => format!("book says {:+} for Red", red.unwrap_or(0)),
+                })
+            };
+            match table.opening(geo, rule) {
+                Some(o) => println!("  opening: {} ({})", show_list(o), describe(o)?),
+                None => println!("  opening: from the book"),
+            }
+            if let Some((plan, _)) = book.opening_plan(geo, rule) {
+                println!(
+                    "  book's own opening: {} ({})",
+                    show_list(&plan),
+                    describe(&plan)?
+                );
+            }
+            // Decisions that differ from the book's sign rule.
+            let mut differ = vec![];
+            for (m, b) in &all {
+                let Some((s, proven)) = book_red(&book, b) else {
+                    continue;
+                };
+                if proven {
+                    continue;
+                }
+                let Some(p) = table.red_score(b, Some(s)) else {
+                    continue;
+                };
+                let book_swaps = s > 0;
+                let table_swaps = p > 0.5;
+                if book_swaps != table_swaps {
+                    differ.push((
+                        m.clone(),
+                        s,
+                        p,
+                        table.measured(b).map(|x| x.games).unwrap_or(0),
+                    ));
+                }
+            }
+            println!(
+                "  decisions that differ from the book's: {} of {}",
+                differ.len(),
+                all.len()
+            );
+            if args.flag("verbose") {
+                for (m, s, p, g) in differ {
+                    println!(
+                        "    {:<10} book {:+5} for Red, table {:.1}% ({g} games): {}",
+                        show_list(&m),
+                        s,
+                        100.0 * p,
+                        if p > 0.5 { "swap" } else { "keep" }
+                    );
+                }
+            }
         }
     }
     Ok(())

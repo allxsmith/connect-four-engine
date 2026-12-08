@@ -43,7 +43,7 @@
 use crate::board::{Board, Geometry};
 use crate::book::{canonical_key, engine_score, Book, BookScore, Entry};
 use crate::eval::EvalWeights;
-use crate::search::{Engine, Limits, MATE};
+use crate::search::{Engine, EvalKind, Limits, MATE};
 use crate::time::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,6 +89,10 @@ pub struct GrowConfig {
     /// table for every child. Siblings share most of their trees, so this
     /// needs fewer nodes.
     pub share_hash: bool,
+    /// The evaluation the searches use: the size's built-in network by
+    /// default (classic where the size has none), the one the engine plays
+    /// with. One state file should be grown with one evaluation throughout.
+    pub eval: EvalKind,
 }
 
 impl GrowConfig {
@@ -111,6 +115,7 @@ impl GrowConfig {
             standard_offset: 3.0,
             cutoff: 600,
             share_hash: true,
+            eval: EvalKind::Net,
         }
     }
 }
@@ -433,6 +438,7 @@ impl<'a> Pool<'a> {
             let res_tx = res_tx.clone();
             scope.spawn(move || {
                 let mut engine = Engine::new(cfg.geo, EvalWeights::tuned(cfg.geo), cfg.hash_mb);
+                engine.set_eval(cfg.eval.clone());
                 loop {
                     let task = match task_rx.lock().unwrap().recv() {
                         Ok(t) => t,
@@ -524,6 +530,7 @@ pub fn grow(
     let geo = cfg.geo;
     if state.entry(&Board::new(geo)).is_none() {
         let mut engine = Engine::new(geo, EvalWeights::tuned(geo), cfg.hash_mb);
+        engine.set_eval(cfg.eval.clone());
         let b = Board::new(geo);
         engine.clear();
         let (col, score, depth) = search_one(&mut engine, &b, cfg);

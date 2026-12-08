@@ -22,6 +22,7 @@ The engine is built in stages, each measured against the one before.
 | 3+    | A small neural-net evaluation (NNUE-style) inside the alpha-beta search                    | Done on 9x9 ([#27](https://github.com/allxsmith/connect-four-engine/issues/27)) and 10x10 ([#35](https://github.com/allxsmith/connect-four-engine/issues/35)) |
 | 3+    | Pondering: thinking on the opponent's time, in the CLI, the play page and the BGA helper   | Done ([pondering](../how-it-works/pondering.md))                                                                                                              |
 | 3+    | Search tricks, round two: aspiration windows, killers, threat extensions, IIR, deeper LMR  | Done: aspiration windows kept ([results](../how-it-works/search.md#search-tricks-round-two))                                                                  |
+| 3+    | The 9x9 and 10x10 books regrown with the networks                                          | Done ([what it is worth](../opening-book/overview.mdx#what-it-is-worth))                                                                                      |
 | 4     | An AlphaZero-style network trained from self-play                                          | Planned                                                                                                                                                       |
 | 5     | BGA browser control: a Chrome extension, suggest by default, auto-play as an opt-in        | Built ([extension](../getting-started/bga-extension.md))                                                                                                      |
 | Ship  | Releases: `c4` for Linux, macOS and Windows, the extension and the WebAssembly module      | Built ([download](../getting-started/download.md))                                                                                                            |
@@ -31,6 +32,9 @@ The engine is built in stages, each measured against the one before.
 Done: 9x9 and 10x10 now have books grown best-first, following the likeliest
 lines several plies past the swap decision with values backed up from their
 replies ([how it is grown](../opening-book/building.md#9x9-and-10x10-growing-the-book-best-first)).
+Both books were then regrown at depth 16 with each size's network, the
+evaluation the engine plays with, which beat the books grown with the weighted
+features by over 70% of games on random openings.
 
 ## Before the neural network
 

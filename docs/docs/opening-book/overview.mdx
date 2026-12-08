@@ -10,11 +10,12 @@ searching:
 
 - **Moves:** if the position (or its mirror image) is in the book, the engine
   plays the book move at once.
-- **Pie and swap decisions:** the second player switches colours exactly when
-  the book scores the position below zero for Yellow.
-- **First player under pie or swap:** of every way to place the opening discs,
-  the engine picks the one the book scores closest to even, because the
-  opponent will take whichever colour is better.
+- **Pie and swap decisions:** the [swap table](./swap-table.md) decides,
+  from measured results; a proven book result always wins over it, and with
+  `--swap-table none` the second player switches when the book scores the
+  position below zero for Yellow.
+- **First player under pie or swap:** the swap table's opening; where it has
+  none (6x7 swap, 8x9, 9x8), the opening the book scores closest to even.
 
 ## What is in it
 
@@ -34,10 +35,11 @@ holds proven results from a win/draw/loss solver.
 | 6x7   | 337       | ply 5        | proven (272 of them)                                       | empty board proven a win in the centre; swap opening 1,1,2 proven a draw |
 | 8x9   | 614       | ply 5        | 13                                                         |                                                                          |
 | 9x8   | 488       | ply 5        | 13                                                         |                                                                          |
-| 9x9   | 9,848     | ply 8        | 15 at every leaf; 15 to 20 at the swap decision, backed up | 1,366 positions expanded; swap opening 2,2,5                             |
-| 10x10 | 7,674     | ply 7        | 14 at every leaf; 14 to 18 at the swap decision, backed up | 937 positions expanded; swap opening 2,3,2                               |
+| 9x9   | 9,919     | ply 9        | 16 at every leaf; 16 to 22 at the swap decision, backed up | 1,300 positions expanded; swap opening 1,1,9                             |
+| 10x10 | 9,075     | ply 8        | 16 at every leaf; 16 to 21 at the swap decision, backed up | 1,066 positions expanded; swap opening 2,2,2                             |
 
-The whole book is 18,961 positions in 241 KB, compiled into the binary;
+The 9x9 and 10x10 searches use each size's network, the evaluation the
+engine plays with. The whole book is 20,433 positions in 259 KB, compiled into the binary;
 loading it takes a few milliseconds.
 
 <Board
@@ -81,13 +83,43 @@ the size of every section and the pie and swap openings it chose.
 
 ## What it is worth
 
-The new book against the stage 3 book and against no book, same tuned
-evaluation, 0.1 seconds a move, paired games with seats exchanged. "Random 3"
-means the first player's three opening discs are random, so the swap decision
-and everything after it come from the book; "random 2" leaves the third disc
-to the book too. "Own openings" lets each side play its book's openings, which
-gives far fewer distinct games (about 30 in 100 on 9x9), so read those rows as
-a check, not a measurement, and they carry no Elo figure.
+The books now in use, grown with each size's network at depth 16, against
+the books grown with the weighted features at depths 15 (9x9) and 14 (10x10)
+([#12](https://github.com/allxsmith/connect-four-engine/issues/12)), and
+against no book. Both sides play with the network, 0.1 seconds a move, swap
+rule, paired games with seats exchanged. "Random 3" means the first player's
+three opening discs are random, so the swap decision and everything after it
+come from the book; "random 2" leaves the third disc to the book too. "Own
+openings" lets each side play its book's openings, which gives far fewer
+distinct games, so read those rows as a check, not a measurement, and they
+carry no Elo figure.
+
+| Board | Book           | Against             | Openings | Games | Scores          | Elo       |
+| ----- | -------------- | ------------------- | -------- | ----- | --------------- | --------- |
+| 9x9   | network-grown  | features-grown book | random 3 | 800   | 71.3% (570-229) | +158 ± 27 |
+| 9x9   | network-grown  | features-grown book | random 2 | 400   | 73.1% (292-107) | +174 ± 39 |
+| 9x9   | network-grown  | features-grown book | own      | 200   | 50.0% (100-100) |           |
+| 9x9   | network-grown  | no book             | random 3 | 400   | 75.0% (299-99)  | +191 ± 39 |
+| 9x9   | features-grown | no book             | random 3 | 400   | 76.4% (304-93)  | +204 ± 40 |
+| 10x10 | network-grown  | features-grown book | random 3 | 800   | 73.1% (583-213) | +174 ± 27 |
+| 10x10 | network-grown  | features-grown book | random 2 | 400   | 75.2% (299-97)  | +193 ± 39 |
+| 10x10 | network-grown  | features-grown book | own      | 200   | 92.5% (185-15)  |           |
+| 10x10 | network-grown  | no book             | random 3 | 400   | 69.8% (279-121) | +145 ± 37 |
+| 10x10 | features-grown | no book             | random 3 | 400   | 71.6% (286-113) | +161 ± 38 |
+
+Head to head, the network-grown books win clearly on both sizes. Against no
+book, both books score about the same, roughly three games in four: there
+most of a book's value is the swap decision, which either book gets about
+right. Head to head, the likely reason is that the network-grown book's values
+match the engine's own evaluation, so its openings and lines suit how it
+plays on. On 9x9 with their own openings
+the second seat won 186 of the 200 games, so that row says little.
+
+### The books grown with the weighted features
+
+Measured when the engine still played with the weighted features
+(December 7, 2026): the #12 books against the stage 3 book and against no
+book, same settings.
 
 | Board | New book against | Openings | Games | New book scores | Elo      |
 | ----- | ---------------- | -------- | ----- | --------------- | -------- |
@@ -103,14 +135,6 @@ a check, not a measurement, and they carry no Elo figure.
 | 10x10 | no book          | random 3 | 400   | 54.6% (218-181) | +32 ± 34 |
 | 10x10 | no book          | random 2 | 400   | 50.5% (202-198) | +3 ± 34  |
 | 10x10 | no book          | own      | 200   | 84.5% (169-31)  |          |
-
-On 9x9 the new book beats the stage 3 book by 56.6% over 800 games on random
-openings, where the stage 3 book was level with no book (49.5% and 51.1% over
-400 games each). On 10x10 it is level with the stage 3 book on random
-openings (49.4% over 800) and stronger only on its own openings. Against no
-book on random openings both sizes are close to even: once the book runs out,
-a game on these boards is decided by the search, so the book's value is
-mostly in the swap decision and the opening it chooses.
 
 - [Building and extending the book](./building.md)
 - [The file format](./format.md)

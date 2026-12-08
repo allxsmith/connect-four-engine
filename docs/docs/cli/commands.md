@@ -125,8 +125,8 @@ Work with the [opening book](../opening-book/overview.mdx).
 ```sh
 ./target/release/c4 book info
 ./target/release/c4 book probe --size 9x9 --moves 5,5,4
-./target/release/c4 book grow --size 9x9 --state engine/book/state/9x9.c4b --depth 15 \
-    --nodes 20000000 --hash 128 --budget 12000 --into engine/book/opening.c4b
+./target/release/c4 book grow --size 9x9 --state engine/book/state/9x9.c4b --depth 16 \
+    --nodes 30000000 --hash 128 --budget 12000 --into engine/book/opening.c4b
 ./target/release/c4 book build --size 8x9 --full 3 --tree 6 --plan-tree 8 --depth 14
 ./target/release/c4 book copy --book engine/book/opening.c4b --from /tmp/9x9.c4b --size 9x9
 ```
@@ -134,10 +134,38 @@ Work with the [opening book](../opening-book/overview.mdx).
 `info` prints every section's size and the chosen pie and swap openings,
 `probe` shows the book move and every reply's score, `grow` deepens the 9x9
 and 10x10 sections best-first from a resumable state file (and a
-`<state>.pending` file next to it while a build is under way), `build` adds
+`<state>.pending` file next to it while a build is under way; its searches
+use the size's network unless `--eval classic` or `--eval PATH` says
+otherwise), `build` adds
 positions the older way used for the other sizes
 ([Building the book](../opening-book/building.md)), and `copy` replaces whole
 size sections from another book file.
+
+## swap
+
+Build and inspect the [swap table](../opening-book/swap-table.md), the
+measured results behind every pie and swap decision.
+
+```sh
+./target/release/c4 swap measure --size 9x9 --rule swap --state swap/9x9-swap.txt --games 24
+./target/release/c4 swap measure --size 9x9 --rule swap --state swap/vsbook/9x9-swap.txt \
+    --opponent book --select top:8 --rank-with swap/9x9-swap.txt --games 200
+./target/release/c4 swap build --state swap/9x9-swap.txt,swap/vsbook/9x9-swap.txt \
+    --book-opening 8x9:pie,8x9:swap,9x8:pie,9x8:swap --out engine/book/swap.txt
+./target/release/c4 swap info --size 9x9 --rule swap
+```
+
+`measure` plays decision positions out (the engine with its book against
+`--opponent nobook` or `book`, seats alternating) and saves the results to a
+resumable state file. `--select` picks `all`, `close:K` (the K the book scores
+closest to even), `abs:S` or `top:K` (the K best first-player openings so far,
+ranked with any `--rank-with` state files too), and `--moves` names positions.
+`build` merges state files into the table and chooses the openings;
+`--book-opening` leaves a size and rule's opening to the book. `info` prints
+the calibration, the opening and how many decisions differ from the book's.
+
+Every command takes `--swap-table builtin|none|PATH`; in a match,
+`--a-swap-table` and `--b-swap-table` set each side's.
 
 ## tune
 

@@ -11,17 +11,18 @@ cargo build --release
 sh engine/book/build.sh
 ```
 
-On 4 cores the whole run from scratch took about six hours, before the
+On 4 cores the 9x9 and 10x10 growth takes about 40 and 65 minutes. Before the
 evaluation was made twice as fast
-([#17](https://github.com/allxsmith/connect-four-engine/issues/17)); the
-searches are the same, so expect about half that now. `THREADS`,
+([#17](https://github.com/allxsmith/connect-four-engine/issues/17)) and the
+search got late move reductions, the whole run from scratch took about six
+hours, most of it those two boards. `THREADS`,
 `OUT` and `C4` in the environment change the thread count, the output file and
 the binary it uses.
 
 | Size     | How                                                                 | Positions | Depth                                             |
 | -------- | ------------------------------------------------------------------- | --------- | ------------------------------------------------- |
-| 9x9      | grown best-first: every position to ply 3, then the likeliest lines | 9,848     | 15 at the leaves, more where values are backed up |
-| 10x10    | grown best-first, the same way                                      | 7,674     | 14 at the leaves                                  |
+| 9x9      | grown best-first: every position to ply 3, then the likeliest lines | 9,919     | 16 at the leaves, more where values are backed up |
+| 10x10    | grown best-first, the same way                                      | 9,075     | 16 at the leaves, more where values are backed up |
 | 8x9, 9x8 | every position to ply 3, both-sides trees to plies 4 and 5          | 614, 488  | 13                                                |
 | 6x7      | every position to ply 3, both-sides trees to plies 4 and 5          | 337       | proven where the solver finishes, else 16 and 14  |
 
@@ -60,7 +61,7 @@ larger `--budget` or a `--minutes` limit:
 
 ```sh
 ./target/release/c4 book grow --size 9x9 --state engine/book/state/9x9.c4b \
-    --depth 15 --nodes 20000000 --batch 16 --hash 128 --threads 4 \
+    --depth 16 --nodes 30000000 --batch 16 --hash 128 --threads 4 \
     --budget 20000 --into engine/book/opening.c4b
 cargo build --release   # recompile so the binary carries the new book
 ```
@@ -86,8 +87,19 @@ on the state and the pending list, so the same budget gives the same book on
 any number of threads. Keep `--depth`, `--nodes`, `--hash` and `--share-hash`
 the same when growing an existing state, so old and new positions are
 searched alike. The states in `engine/book/state/` were grown with
-`--share-hash off` and the search before late move reductions
-([#22](https://github.com/allxsmith/connect-four-engine/issues/22)).
+the default `--share-hash on`, the search with late move reductions
+([#22](https://github.com/allxsmith/connect-four-engine/issues/22)) and the
+endgame solver, at depth 16 with a 30 million node cap.
+
+The searches use the size's built-in network (`--eval net`, the default):
+the evaluation the engine plays with, so the book's values and the engine's
+agree. `--eval classic` grows with the weighted features instead, and
+`--eval PATH` with a network file from `c4 tune net`; sizes without a network
+use the weighted features either way. Grow one state with one evaluation
+throughout. Before December 2026 the grower always used the weighted
+features, even after 9x9 and 10x10 got their networks; regrowing both books
+with the networks was worth well over 100 Elo (see
+[what it is worth](./overview.mdx#what-it-is-worth)).
 
 Timed on a copy of the 9x9 state, 4 threads, `--depth 13 --budget 600`:
 
@@ -103,8 +115,10 @@ machine with more cores, where a batch's slowest searches leave more threads
 idle. The shared hash table is where the time goes: replies to one position
 take 10% to 20% fewer nodes (9x9 at depth 13 and 10x10 at depth 12).
 
-With the evaluation before #17, the 9x9 run took 2.5 hours on 4 cores (9,848 positions, 1,366 of them
-expanded, lines up to ply 8); 10x10 took 2 hours (7,674 positions).
+With the networks at depth 16 on 4 cores, the 9x9 run took 37 minutes
+(9,919 positions, 1,300 of them expanded, lines up to ply 9) and 10x10 took
+62 minutes (9,075 positions, 1,066 expanded, lines up to ply 8). With the
+weighted features before #17, at depths 15 and 14, they took 2.5 and 2 hours.
 
 ## The other sizes: both-sides trees
 
@@ -145,13 +159,14 @@ move found for their parent.
 
 ## After the evaluation changes
 
-A book is only as good as the evaluation behind its searches. For 9x9 and
+A book is only as good as the evaluation behind its searches, and it should
+be grown with the evaluation the engine plays with. For 9x9 and
 10x10, grow a fresh state (the old one holds the old evaluation's scores) and
 write it into the book; `--into` replaces only that size's section:
 
 ```sh
-./target/release/c4 book grow --size 9x9 --state /tmp/9x9-state.c4b --depth 15 \
-    --nodes 20000000 --batch 16 --hash 128 --budget 9848 --into engine/book/opening.c4b
+./target/release/c4 book grow --size 9x9 --state /tmp/9x9-state.c4b --depth 16 \
+    --nodes 30000000 --batch 16 --hash 128 --budget 9848 --eval net --into engine/book/opening.c4b
 mv /tmp/9x9-state.c4b engine/book/state/9x9.c4b
 ```
 
