@@ -75,3 +75,89 @@ fn clocked_games_finish_without_losing_on_time() {
         assert!(used.as_secs_f64() < 3.0 + 0.05 * moves, "{used:?}");
     }
 }
+
+mod smart_time {
+    use c4engine::board::Geometry;
+    use c4engine::clock::{Clock, MoveTimer};
+    use c4engine::opening::OpeningRule;
+    use c4engine::search::{Engine, SearchOptions};
+    use c4engine::selfplay::play_game;
+    use std::time::Duration;
+
+    fn ms(x: u64) -> Duration {
+        Duration::from_millis(x)
+    }
+
+    /// Iterations finishing at 1, 2, 4, ... ms; returns the depth at which the
+    /// timer stops, with the best move from `best(depth)`.
+    fn stop_depth(t: &mut MoveTimer, best: impl Fn(u32) -> usize, score: i32) -> u32 {
+        for depth in 1..40 {
+            let elapsed = ms(1 << (depth - 1));
+            if !t.keep_going(depth, best(depth), score, elapsed, 7) {
+                return depth;
+            }
+        }
+        40
+    }
+
+    #[test]
+    fn an_unsettled_move_gets_more_time_than_a_settled_one() {
+        let soft = ms(2000);
+        let hard = Some(ms(20_000));
+        let mut settled = MoveTimer::new(soft, hard, 60, None);
+        let mut unsettled = MoveTimer::new(soft, hard, 60, None);
+        let a = stop_depth(&mut settled, |_| 3, 0);
+        let b = stop_depth(&mut unsettled, |d| (d % 2) as usize, 0);
+        assert!(b > a, "unsettled {b} vs settled {a}");
+    }
+
+    #[test]
+    fn a_falling_score_gets_more_time() {
+        let t = MoveTimer::new(ms(1000), None, 60, Some(100));
+        assert!(t.factor(-200) > t.factor(100));
+        assert!(t.factor(400) < 1.0);
+        assert!(t.factor(-100_000) <= 2.5);
+    }
+
+    #[test]
+    fn no_iteration_starts_that_the_hard_limit_would_cut() {
+        // Soft limit far away, hard limit close: stop once the next iteration
+        // (about twice the last) would not fit.
+        let mut t = MoveTimer::new(ms(100_000), Some(ms(100)), 60, None);
+        let d = stop_depth(&mut t, |_| 0, 0);
+        assert!((1u64 << (d - 1)) * 3 < 100 * 2, "stopped at depth {d}");
+        assert!(d >= 5, "stopped too early at depth {d}");
+    }
+
+    #[test]
+    fn a_single_legal_move_is_played_after_a_short_search() {
+        let mut t = MoveTimer::new(ms(100_000), None, 60, None);
+        let mut depth = 1;
+        while t.keep_going(depth, 2, 0, ms(depth as u64), 1) {
+            depth += 1;
+        }
+        assert_eq!(depth, 8);
+    }
+
+    #[test]
+    fn the_option_parses_and_prints() {
+        let o = SearchOptions::parse("default,tm=on,tm-base=75").unwrap();
+        assert!(o.time_manager);
+        assert_eq!(o.tm_base, 75);
+        assert_eq!(SearchOptions::parse(&o.to_string()).unwrap(), o);
+        assert!(SearchOptions::parse("default,tm=maybe").is_err());
+    }
+
+    #[test]
+    fn clocked_games_with_smart_time_finish_without_losing_on_time() {
+        let geo = Geometry::new(10, 10).unwrap();
+        let clock = Clock::new(Duration::from_secs(3), Duration::from_millis(50));
+        let opts = SearchOptions::parse("default,tm=on").unwrap();
+        let mut a = Engine::with_defaults(geo);
+        let mut b = Engine::with_defaults(geo);
+        a.set_options(opts);
+        b.set_options(opts);
+        let rec = play_game([&mut a, &mut b], geo, OpeningRule::Swap, clock, &[]);
+        assert_eq!(rec.flagged, None);
+    }
+}

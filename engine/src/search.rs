@@ -11,6 +11,7 @@
 
 use crate::board::{winning_cells, Board, Geometry, MAX_COLS};
 use crate::book::Book;
+use crate::clock::{MoveTimer, TM_BASE};
 use crate::eval::{EvalWeights, Evaluator};
 use crate::nnue::Net;
 use crate::solver::{Solver, Wdl};
@@ -226,6 +227,15 @@ pub struct SearchOptions {
     /// keep the proven result (0 = off, [`ENDGAME_AUTO`] = the board
     /// size's own threshold, see [`endgame_threshold`]).
     pub endgame: u32,
+    /// Smart time use on a clock (a search with a soft limit, see
+    /// [`crate::clock`]): more time when the best move keeps changing or
+    /// the score falls, less when the best move has stood for several
+    /// iterations, and no iteration started that the hard limit would cut.
+    /// Off: stop starting iterations at 60% of the soft limit.
+    pub time_manager: bool,
+    /// With `time_manager`, the share of the soft limit (in percent) after
+    /// which no new iteration starts on a move of normal difficulty.
+    pub tm_base: u32,
 }
 
 impl SearchOptions {
@@ -241,11 +251,14 @@ impl SearchOptions {
             two_way_hash: false,
             threads: 1,
             endgame: 0,
+            time_manager: false,
+            tm_base: TM_BASE,
         }
     }
 
     /// `classic` or `default`, then any of `lmr`, `killers`, `two-way-hash`
-    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads`, `endgame` (numbers), as
+    /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads`, `endgame` (numbers),
+    /// `tm` (`on`/`off`) and `tm-base` (percent), as
     /// `name=value` after commas: `default,lmr=off`.
     pub fn parse(spec: &str) -> Result<SearchOptions, String> {
         let mut parts = spec.split(',').map(str::trim);
@@ -278,6 +291,8 @@ impl SearchOptions {
                 "killers" => o.killers = on()?,
                 "two-way-hash" => o.two_way_hash = on()?,
                 "threads" => o.threads = num()?.clamp(1, 256) as u32,
+                "tm" => o.time_manager = on()?,
+                "tm-base" => o.tm_base = num()?.clamp(10, 300) as u32,
                 "endgame" => {
                     o.endgame = match value {
                         "auto" => ENDGAME_AUTO,
@@ -297,13 +312,15 @@ impl Default for SearchOptions {
     /// match (issue #22). So far that is late move reductions, from the
     /// fourth move in the list with at least 3 plies left, and the endgame
     /// solver at each size's own threshold (issue #26), which only ever
-    /// narrows the choice to moves that keep a proven result. Killers,
+    /// narrows the choice to moves that keep a proven result, and the smart
+    /// time manager on a clock ([`crate::clock::MoveTimer`]). Killers,
     /// aspiration windows and two-entry buckets did not win their matches
     /// and stay off.
     fn default() -> SearchOptions {
         SearchOptions {
             lmr: true,
             endgame: ENDGAME_AUTO,
+            time_manager: true,
             ..SearchOptions::classic()
         }
     }
@@ -315,7 +332,7 @@ impl std::fmt::Display for SearchOptions {
         let on = |b: bool| if b { "on" } else { "off" };
         write!(
             f,
-            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={},endgame={}",
+            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={},endgame={},tm={},tm-base={}",
             on(self.lmr),
             self.lmr_depth,
             self.lmr_moves,
@@ -327,7 +344,9 @@ impl std::fmt::Display for SearchOptions {
                 "auto".to_string()
             } else {
                 self.endgame.to_string()
-            }
+            },
+            on(self.time_manager),
+            self.tm_base
         )
     }
 }
@@ -415,6 +434,9 @@ pub struct Engine {
     /// The next search uses all of its time limit: a ponder slice does not
     /// stop early to save time for later moves.
     full_slice: bool,
+    /// The plies and score of the last search on this engine, for the smart
+    /// time manager to see whether the score is falling.
+    last_search: Option<(u32, i32)>,
 }
 
 /// The evaluation an engine plays with.
@@ -492,6 +514,7 @@ impl Engine {
             keep_age: false,
             start_depth: 1,
             full_slice: false,
+            last_search: None,
         }
     }
 
@@ -787,6 +810,15 @@ impl Engine {
         }
         root_moves.sort_by_key(|&c| (2 * c as i32 - (geo.cols as i32 - 1)).abs());
         info.best_move = Some(root_moves[0]);
+        let prev_score = self
+            .last_search
+            .and_then(|(p, s)| (p + 2 == plies).then_some(s));
+        let mut timer = match limits.soft {
+            Some(soft) if self.options.time_manager && limits.depth.is_none() => Some(
+                MoveTimer::new(soft, limits.time, self.options.tm_base, prev_score),
+            ),
+            _ => None,
+        };
 
         let first = std::mem::replace(&mut self.start_depth, 1).clamp(1, max_depth);
         let full_slice = std::mem::take(&mut self.full_slice);
@@ -827,7 +859,11 @@ impl Engine {
                 info.solved = true;
                 break;
             }
-            if limits.depth.is_none() && !full_slice {
+            if let Some(t) = timer.as_mut().filter(|_| !full_slice) {
+                if !t.keep_going(depth, mv, score, info.elapsed, root_moves.len()) {
+                    break;
+                }
+            } else if limits.depth.is_none() && !full_slice {
                 // The next iteration usually costs a few times this one.
                 let stop_at = match (limits.soft, limits.time) {
                     (Some(s), _) => Some(s.as_secs_f64() * 0.6),
@@ -842,6 +878,9 @@ impl Engine {
         info.nodes = self.nodes;
         info.elapsed = start.elapsed();
         info.pv = self.extract_pv(board, info.best_move, info.depth.max(1) as usize + 8);
+        if info.depth > 0 && !full_slice {
+            self.last_search = Some((plies, info.score));
+        }
         info
     }
 
