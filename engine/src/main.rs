@@ -62,8 +62,9 @@ Columns are numbered from 1. Move lists are comma separated (4,4,5,10) or,
 up to 9 columns, plain digits (445).
 
 Clocks (--clock): seconds in the bank, plus seconds added per move, as on BGA.
-The engine spreads the bank over the moves it expects to play, and thinks
-longer on moves where its best move keeps changing or its score falls.
+The engine spreads the bank over the moves it expects to play. With
+--search default,tm=on it also thinks longer on moves where its best move keeps
+changing or its score falls.
 
 Pondering (--ponder, on by default in play and selfplay, off in a match):
 with --time or --clock the engine keeps thinking while its opponent is to
@@ -75,9 +76,9 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default),
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
   lmr-moves, aspiration, killers, two-way-hash, threads, endgame=auto|off|N,
-  tm=on|off (smart use of the clock), tm-base=PERCENT;
+  tm=on|off (smart use of the clock, off by default), tm-base=PERCENT;
   classic is the search before late move reductions, killers, two-way hash
-  buckets, the endgame solver and the smart time manager),
+  buckets and the endgame solver),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
   --swap-table builtin|none|PATH (measured pie and swap results that decide

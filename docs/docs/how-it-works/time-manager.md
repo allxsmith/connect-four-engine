@@ -31,8 +31,8 @@ plain number (`--clock 300`) means no increment.
 
 Some moves decide the game and some play themselves. After each iteration of
 iterative deepening, the smart time manager (`MoveTimer` in
-`engine/src/clock.rs`, search option `tm`, on by default) decides whether to
-start another:
+`engine/src/clock.rs`, search option `tm`, off by default) can decide whether
+to start another:
 
 - A move of normal difficulty stops starting iterations at 90% of the soft
   limit (`tm-base`). The plain rule stopped at 60%, which left about a third
@@ -50,7 +50,9 @@ start another:
 All together a move gets between 0.4 and 2.5 times the normal time, and never
 more than the hard limit, so the reserve in the bank stays.
 
-`--search default,tm=off` plays with the plain rule, for comparison.
+`--search default,tm=on` turns it on. It is off by default because it stopped
+winning once aspiration windows joined the search (see below), so the engine
+uses the plain rule: stop starting iterations at 60% of the soft limit.
 
 ### Measured
 
@@ -80,9 +82,22 @@ table):
 Smart time stays ahead on both boards with pondering on, about +12 Elo (± 14)
 together, though neither run proves it alone.
 
+Retested again once [aspiration windows](./search.md#search-tricks-round-two)
+became the default, same setup:
+
+| Board | Games | Score | Elo            |
+| ----- | ----- | ----- | -------------- |
+| 9x9   | 944   | 46.9% | about -21 ± 22 |
+| 10x10 | 534   | 48.8% | about -8 ± 29  |
+
+With aspiration windows, smart time loses on 9x9, the Arena board, and does
+no better than the plain rule on 10x10, so it is off by default. It spends
+about 9% more of the clock per 9x9 game than the plain rule; why that no
+longer pays is still open.
+
 ```sh
 ./target/release/c4 match --size 9x9 --rule swap --clock 6+0.15 --sprt 0,15 \
-    --a tuned --b tuned --a-search default --b-search default,tm=off
+    --a tuned --b tuned --a-search default,tm=on --b-search default
 ```
 
 ## In matches
