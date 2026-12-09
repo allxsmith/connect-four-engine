@@ -53,6 +53,11 @@ yours, and a rated game it helped in still counts on both players' ratings.
 | **Confirm** | The same, with a **Play it** button that drops the disc (or presses BGA's swap button) for you.                 |
 | **Auto**    | It plays its own moves, and presses BGA's confirm button when your table asks you to confirm moves.             |
 
+**Play it** keeps its place on the badge in every mode, so the buttons beside
+it never move. It is greyed out whenever there is nothing for it to play: in
+Suggest and Auto, on your opponent's turn, and while the engine is still
+thinking. Hover over it to see why.
+
 Auto has two locks. First tick **Let me pick Auto at a table** in the
 extension's options (it is off when you install). Then, at each table, pick
 **Auto** on the badge after switching it on. **Stop** goes back to suggest,

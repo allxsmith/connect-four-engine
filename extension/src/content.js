@@ -1085,13 +1085,24 @@
           )
         );
       }
-      if (table.mode === 'confirm' && sug && !g.analysis) {
+      // "Play it" always takes its place in the row, greyed out when there
+      // is nothing to play, so the buttons beside it never move.
+      if (!g.analysis) {
+        const usable = table.mode === 'confirm' && !!sug;
         row.push(
           el(
             'button',
             {
               type: 'button',
               'data-c4bga': 'play',
+              disabled: !usable,
+              title: usable
+                ? `Play ${describeAction(sug)}`
+                : table.mode === 'auto'
+                  ? 'Auto-play is making the moves'
+                  : table.mode !== 'confirm'
+                    ? 'Pick Confirm to play the move with this button'
+                    : 'No move to play yet',
               onclick: () => current() && play(current()),
             },
             'Play it'
