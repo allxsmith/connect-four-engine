@@ -34,7 +34,7 @@ BGA, and no game there counts anywhere.
 | **You are**             | The first or the second player.                                                                                                                            |
 | **Opponent**            | Random (any legal move), Casual (the engine at 0.2 s a move, with one random move in three) or Engine (full strength, on the table's clock).               |
 | **Clock**               | A real-time clock with a per-move increment, which the helper plays to, or no clock, where it thinks for the fixed time in its options. Running out loses. |
-| **Table type**          | Training mode (unrated, the default), Normal mode (rated) to check your approved opponents, or Arena mode, where the helper must stay off.                 |
+| **Table type**          | Training mode (unrated, the default), Normal mode (rated) or Arena mode to check your approved opponents.                                                  |
 | **Opponent's username** | The name the helper sees. Put it on your approved list to try a rated table.                                                                               |
 | **Confirm each move**   | Asks you to confirm each disc, as BGA can. In Auto the helper presses Confirm.                                                                             |
 | **More: after a swap**  | Recolour the players (the discs stay) or the discs (the players stay). BGA can show a colour switch either way, and the helper reads both.                 |
@@ -75,5 +75,6 @@ rule, from both seats, with both ways of recolouring after a swap, with the
 opponent keeping and swapping, with confirm on, and on a clock; the helper
 must win every one without a misread. It also checks that the practice board
 reads as a Training table, that a rated practice table switches on only
-against an approved opponent and never auto-plays, and that Arena stays off.
+against an approved opponent and never auto-plays, and that Arena does the
+same.
 See [How it's built and tested](./bga-extension.md#how-its-built-and-tested).

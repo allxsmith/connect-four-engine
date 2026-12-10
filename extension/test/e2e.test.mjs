@@ -186,6 +186,42 @@ test('rated tables switch on only against approved opponents, and never auto-pla
   await setOptions({ allowAuto: false });
 });
 
+test('Arena tables (9x9 swap) switch on only against approved opponents, and never auto-play', async () => {
+  await setOptions({ approvedOpponents: 'Uesugi Senya', allowAuto: true });
+  let page = await table({
+    size: '9x9',
+    rule: 'swap',
+    mode: 'Arena',
+    opponent: 'Stranger',
+  });
+  await flag(page).filter({ hasText: 'OFF' }).waitFor();
+  assert.equal(await button(page, 'on').count(), 0);
+  assert.match(await badge(page).textContent(), /Off: Arena game/);
+  await page.close();
+
+  page = await table({
+    size: '9x9',
+    rule: 'swap',
+    mode: 'Arena',
+    opponent: 'uesugi senya',
+  });
+  assert.match(
+    await badge(page).textContent(),
+    /Arena game against uesugi senya, on your approved list/
+  );
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  await page
+    .locator('#c4bga-badge [data-c4bga="move"]')
+    .filter({ hasText: /^Column \d+$/ })
+    .waitFor({ timeout: 30_000 });
+  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  await page.waitForTimeout(2000);
+  assert.equal(await discCount(page), 0, 'suggest mode must not play');
+  await page.close();
+  await setOptions({ approvedOpponents: '', allowAuto: false });
+});
+
 test('suggest mode shows the move and never plays it', async () => {
   await setOptions({ allowAuto: false, startMode: 'suggest' });
   const page = await table({ size: '6x7', rule: 'none', mode: 'Training' });

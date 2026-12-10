@@ -44,8 +44,8 @@
 
   /**
    * The game mode decides whether the helper may run at all: unrated
-   * (training) games, and rated games against approved opponents only (see
-   * approvedOpponents). Returns 'training', 'rated', 'arena' or 'unknown'.
+   * (training) games, and rated or Arena games against approved opponents
+   * only (see approvedOpponents). Returns 'training', 'rated', 'arena' or 'unknown'.
    */
   function parseGameMode(label) {
     const s = String(label || '').toLowerCase();
@@ -58,12 +58,23 @@
   }
 
   /**
-   * A BGA username made comparable: trimmed, inner spaces collapsed, a
-   * leading @ dropped, lower case. BGA names are matched without regard to
-   * case.
+   * A BGA username made comparable: HTML entities decoded (BGA's game data
+   * can carry a name escaped), invisible characters dropped, trimmed, inner
+   * spaces collapsed (non-breaking ones too), a leading @ dropped, lower
+   * case. BGA names are matched without regard to case.
    */
   function normalizeName(name) {
     return String(name || '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
+        String.fromCodePoint(parseInt(n, 16))
+      )
+      .replace(/&quot;/gi, '"')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&')
+      .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
       .normalize('NFC')
       .trim()
       .replace(/^@+/, '')
