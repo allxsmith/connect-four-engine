@@ -5,11 +5,11 @@
 // What it will and won't do:
 // - It stays off until you switch it on at a table, by hand, for that game.
 // - It only switches on at unrated (Training mode) tables you are playing
-//   at, at rated tables where every opponent is on your approved list in
-//   the options, or in replays (analysis only). Other rated tables, Arena
-//   and unknown tables get an "off" badge and nothing else.
-// - At rated tables it suggests or confirms only: Auto stays at Training
-//   tables.
+//   at, at rated or Arena tables where every opponent is on your approved
+//   list in the options, or in replays (analysis only). Other rated and
+//   Arena tables, and unknown ones, get an "off" badge and nothing else.
+// - At rated and Arena tables it suggests or confirms only: Auto stays at
+//   Training tables.
 // - Suggest mode (the default) only shows the move. Confirm mode adds a
 //   "Play it" button. Auto mode plays by itself, and only when you allowed
 //   it in the extension's options and picked it at this table; it shows a
@@ -159,21 +159,29 @@
           ? 'Practice board (Training mode)'
           : 'Training mode table',
       };
-    if (mode === 'rated') {
+    // Arena games are rated too: both go by the approved list, and both
+    // stay suggest and Play it only.
+    if (mode === 'rated' || mode === 'arena') {
+      const arena = mode === 'arena';
       const check = C.approvedOpponents(
         withNames(s.players),
         s.playerId,
         settings.approvedOpponents
       );
-      if (!check.ok) return { ok: false, label: 'Off: rated game' };
+      if (!check.ok)
+        return {
+          ok: false,
+          label: arena ? 'Off: Arena game' : 'Off: rated game',
+        };
+      const kind = arena ? 'Arena' : 'rated';
       return {
         ok: true,
         analysis: false,
         rated: true,
-        label: `${PRACTICE ? 'Practice board: rated' : 'Rated'} game against ${check.opponents.join(', ')}, on your approved list`,
+        arena,
+        label: `${PRACTICE ? `Practice board: ${kind}` : arena ? 'Arena' : 'Rated'} game against ${check.opponents.join(', ')}, on your approved list`,
       };
     }
-    if (mode === 'arena') return { ok: false, label: 'Off: Arena game' };
     return { ok: false, label: "Off: can't tell whether this table is rated" };
   }
 

@@ -34,7 +34,8 @@ const MODE_NOTE = {
     'An unrated table: the helper offers to switch on, and Auto works once you allow it in its options.',
   rated:
     "A rated table, to check your approved list: the helper switches on only when the opponent's username is on it, and never auto-plays.",
-  arena: 'An Arena table: the helper stays off, as it does on BGA.',
+  arena:
+    "An Arena table, rated like Normal mode: the helper switches on only when the opponent's username is on your approved list, and never auto-plays.",
 };
 
 /**

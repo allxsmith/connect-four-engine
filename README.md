@@ -14,7 +14,7 @@ as an app on a phone's home screen and plays offline
 ([how](https://connect4.allxsmith.com/docs/getting-started/install-app)).
 
 **On Board Game Arena**, a Chrome extension (`extension/`) shows the engine's
-move in friendly games: at unrated tables, or at rated tables against
+move in friendly games: at unrated tables, or at rated and Arena tables against
 opponents you list in its options, with auto-play as an opt-in at unrated
 tables only: see
 [the extension's page](https://connect4.allxsmith.com/docs/getting-started/bga-extension).

@@ -153,7 +153,7 @@ test('confirm mode plays on "Play it", and the table answers', async () => {
   await page.close();
 });
 
-test('rated practice tables switch on only against approved opponents; Arena stays off', async () => {
+test('rated and Arena practice tables switch on only against approved opponents', async () => {
   await setOptions({ approvedOpponents: '', allowAuto: true });
   let page = await practice({ mode: 'rated', botName: 'DadPlays' });
   await flag(page).filter({ hasText: 'OFF' }).waitFor();
@@ -172,10 +172,21 @@ test('rated practice tables switch on only against approved opponents; Arena sta
   assert.equal(await button(page, 'mode-auto').isDisabled(), true);
   await page.close();
 
-  page = await practice({ mode: 'arena' });
+  // Arena: a stranger stays off, an approved name switches on, no auto.
+  page = await practice({ mode: 'arena', botName: 'Stranger' });
   await flag(page).filter({ hasText: 'OFF' }).waitFor();
   assert.equal(await button(page, 'on').count(), 0);
   assert.match(await badge(page).textContent(), /Off: Arena game/);
+  await page.close();
+
+  page = await practice({ mode: 'arena', botName: 'DadPlays' });
+  assert.match(
+    await badge(page).textContent(),
+    /Practice board: Arena game against DadPlays/
+  );
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
   await page.close();
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });

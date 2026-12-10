@@ -14,9 +14,9 @@ badge on the page. By default it only suggests: you play the move yourself.
 BGA's terms of use forbid automated play and outside help in games, and an
 account that uses a bot can be closed. Use this only **with people who know
 you're using it**, such as a friendly match with family: in unrated (Training
-mode) games, or in rated games against the opponents you list in the options
-(see [Rated games](#rated-games-against-approved-opponents)). Never use it in
-Arena, tournaments, or against strangers. Any risk to your BGA account is
+mode) games, or in rated and Arena games against the opponents you list in
+the options (see [Rated games](#rated-games-against-approved-opponents)).
+Never use it in tournaments or against strangers. Any risk to your BGA account is
 yours, and a rated game it helped in still counts on both players' ratings.
 
 :::
@@ -28,10 +28,10 @@ yours, and a rated game it helped in still counts on both players' ratings.
   table starts off again.
 - **Only at tables you play at, and only friendly ones.** It switches on
   when the table's game mode reads as Training mode, or at a rated (Normal
-  mode) table when your opponent is on your
+  mode) or Arena table when your opponent is on your
   [approved list](#rated-games-against-approved-opponents). At any other rated
-  table, at an Arena table, while watching someone else's game, or when it
-  can't tell, the badge says why it is off and offers no way to switch on.
+  or Arena table, while watching someone else's game, or when it can't tell,
+  the badge says why it is off and offers no way to switch on.
 - **Replays: analysis only.** In a BGA replay you can switch it on to see the
   engine's move for each position. It never clicks there.
 - **Reviews only finished games.** **Review this game** shows up once a game
@@ -76,27 +76,29 @@ off. Untick **Think on the opponent's time** in the options to turn it off.
 
 ## Rated games against approved opponents
 
-Out of the box the helper stays off in every rated game. To use it in rated
-games against someone who knows about it, such as a family member who plays
-rated games with you, list their BGA usernames in the extension's options:
+Out of the box the helper stays off in every rated game, Arena included. To
+use it in rated or Arena games against someone who knows about it, such as a
+family member who plays rated games with you, list their BGA usernames in the
+extension's options:
 
 1. Open the options (click the extension's icon, or **Details > Extension
    options** in `chrome://extensions`).
 2. Under **Rated games**, paste each username into **Approved opponents for
    rated games**, one per line. Add every account they play from. Capital
-   letters and spaces before or after a name don't matter. It saves as you
+   letters, spaces before or after a name and extra spaces inside it don't
+   matter, but every other letter must match. It saves as you
    type, and shows how many names are on the list.
 
 At a rated table the badge then reads, for example, "Rated game against
-DadPlays, on your approved list", with **Turn on for this game**. It switches
+DadPlays, on your approved list", with **Turn on for this game**, and at an
+Arena table "Arena game against DadPlays, on your approved list". It switches
 on only when every opponent at the table is on the list, and stays off with
-"Off: rated game" against anyone else, or when it can't read the opponent's
-name. There it suggests, or confirms with **Play it**; it never auto-plays.
+"Off: rated game" (or "Off: Arena game") against anyone else, or when it
+can't read the opponent's name. There it suggests, or confirms with **Play it**; it never auto-plays.
 Taking a name off the list during a game switches the helper off at once.
 
 The list is kept in Chrome's synced storage, like the other settings. Empty
-(the default) means the helper behaves exactly as before: off in every rated
-game.
+(the default) means the helper stays off in every rated and Arena game.
 
 ## What it reads
 
@@ -234,8 +236,8 @@ When nobody is online, use the [practice board](./practice-board.md): a table
 on this site laid out like BGA's, with a built-in opponent, every board size
 and the pie and swap rules. The extension runs there as it does on BGA, and
 the badge reads **Practice board (Training mode)**. It's also the place to
-check your approved list (set the table to Normal mode and the opponent's
-username to a listed name) before a rated game.
+check your approved list (set the table to Normal or Arena mode and the
+opponent's username to a listed name) before a rated game.
 
 ## Game logs
 
@@ -264,8 +266,8 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
 - CI builds the extension, runs the unit tests (including a recorded BGA
   replay read back move for move and checked with the engine), then loads the
   extension into Chromium against a mock BGA table: suggest never plays,
-  rated tables stay off unless the opponent is on the approved list (and
-  then never auto-play), auto-play needs both locks and wins whole games,
+  rated and Arena tables stay off unless the opponent is on the approved
+  list (and then never auto-play), auto-play needs both locks and wins whole games,
   swap and pie decisions under both ways BGA can recolour, a misread board
   stops auto-play, and a finished game can be reviewed (but not one in
   progress). Then it does the same on the

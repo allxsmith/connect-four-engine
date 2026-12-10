@@ -29,6 +29,22 @@ test('table option labels', () => {
   assert.equal(C4BGA.parseIncrement('Turn-based'), null);
 });
 
+test('approved names with spaces, odd characters and escapes', () => {
+  const list = 'Uesugi Senya\nplay 4 fun\nI Love You More Than\nDeep4_engine';
+  const at = (name) =>
+    C4BGA.approvedOpponents({ 1: { name: 'Me' }, 2: { name } }, '1', list).ok;
+  assert.equal(at('Uesugi Senya'), true);
+  assert.equal(at('uesugi\u00a0senya'), true, 'non-breaking space');
+  assert.equal(at('Uesugi&nbsp;Senya'), true, 'escaped space');
+  assert.equal(at('play\u200b 4 fun'), true, 'zero-width space');
+  assert.equal(at('I  Love You More Than '), true);
+  assert.equal(at('DEEP4_ENGINE'), true);
+  assert.equal(at('Deep4_engine2'), false);
+  assert.equal(at('Uesugi'), false);
+  assert.equal(C4BGA.normalizeName('Tom &amp; Jerry'), 'tom & jerry');
+  assert.equal(C4BGA.parseGameMode('Arena mode'), 'arena');
+});
+
 test('approved opponents for rated games', () => {
   const players = {
     11: { name: 'Me' },
