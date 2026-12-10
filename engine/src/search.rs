@@ -135,6 +135,30 @@ const DEPTH_ONLY_SOLVER_NODES: u64 = 2_000_000;
 /// Depth of the short search when the solver leaves a single move.
 const ONE_MOVE_DEPTH: u32 = 8;
 
+/// The moves worth searching when the side to move has no win to play:
+/// when the opponent has a win to play, the move that blocks it (even if
+/// the opponent then wins on top of it), and none when there are two;
+/// otherwise every move that is not right under an opponent's win. In
+/// column order.
+pub fn safe_moves(b: &Board) -> Vec<usize> {
+    let possible = b.playable_cells();
+    let opp = b.threats(b.side_to_move().other());
+    let forced = possible & opp;
+    let cells = if forced != 0 {
+        if forced & (forced - 1) != 0 {
+            0
+        } else {
+            forced
+        }
+    } else {
+        possible & !(opp >> 1)
+    };
+    let geo = b.geometry();
+    (0..geo.cols)
+        .filter(|&c| cells & geo.column_mask(c) != 0)
+        .collect()
+}
+
 #[inline]
 pub fn is_mate_score(s: i32) -> bool {
     s.abs() >= MATE_BOUND
@@ -236,6 +260,12 @@ pub struct SearchOptions {
     /// With `time_manager`, the share of the soft limit (in percent) after
     /// which no new iteration starts on a move of normal difficulty.
     pub tm_base: u32,
+    /// Forced moves: when only one move does not lose at once (the block of
+    /// the opponent's one win, or the one move not right under an opponent's
+    /// win), search only that move, and on a clock or a node budget only to
+    /// a short depth, so it is played at once. Off: every legal move gets
+    /// the whole think.
+    pub forced: bool,
 }
 
 impl SearchOptions {
@@ -253,12 +283,13 @@ impl SearchOptions {
             endgame: 0,
             time_manager: false,
             tm_base: TM_BASE,
+            forced: false,
         }
     }
 
     /// `classic` or `default`, then any of `lmr`, `killers`, `two-way-hash`
     /// (`on`/`off`), `lmr-depth`, `lmr-moves`, `aspiration`, `threads`, `endgame` (numbers),
-    /// `tm` (`on`/`off`) and `tm-base` (percent), as
+    /// `tm` and `forced` (`on`/`off`) and `tm-base` (percent), as
     /// `name=value` after commas: `default,lmr=off`.
     pub fn parse(spec: &str) -> Result<SearchOptions, String> {
         let mut parts = spec.split(',').map(str::trim);
@@ -293,6 +324,7 @@ impl SearchOptions {
                 "threads" => o.threads = num()?.clamp(1, 256) as u32,
                 "tm" => o.time_manager = on()?,
                 "tm-base" => o.tm_base = num()?.clamp(10, 300) as u32,
+                "forced" => o.forced = on()?,
                 "endgame" => {
                     o.endgame = match value {
                         "auto" => ENDGAME_AUTO,
@@ -317,12 +349,14 @@ impl Default for SearchOptions {
     /// the networks. Killers and two-entry buckets did not win their matches
     /// and stay off, and so does the smart time manager
     /// ([`crate::clock::MoveTimer`], `tm=on`): it won before aspiration
-    /// windows but lost about 21 Elo on 9x9 alongside them.
+    /// windows but lost about 21 Elo on 9x9 alongside them. Forced moves are
+    /// played at once (`forced`), so they leave the clock for real choices.
     fn default() -> SearchOptions {
         SearchOptions {
             lmr: true,
             aspiration: 50,
             endgame: ENDGAME_AUTO,
+            forced: true,
             ..SearchOptions::classic()
         }
     }
@@ -334,7 +368,7 @@ impl std::fmt::Display for SearchOptions {
         let on = |b: bool| if b { "on" } else { "off" };
         write!(
             f,
-            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={},endgame={},tm={},tm-base={}",
+            "classic,lmr={},lmr-depth={},lmr-moves={},aspiration={},killers={},two-way-hash={},threads={},endgame={},tm={},tm-base={},forced={}",
             on(self.lmr),
             self.lmr_depth,
             self.lmr_moves,
@@ -348,7 +382,8 @@ impl std::fmt::Display for SearchOptions {
                 self.endgame.to_string()
             },
             on(self.time_manager),
-            self.tm_base
+            self.tm_base,
+            on(self.forced)
         )
     }
 }
@@ -814,6 +849,21 @@ impl Engine {
         }
 
         let empties = (board.geometry().cells() as u32) - plies;
+        // A forced move (the one block of an opponent's win, or the one move
+        // that is not right under an opponent's win) is the only move
+        // searched, so even a search stopped early plays it, and on a clock
+        // it gets a short search for its score and line, not a long think.
+        // With no such move the game is lost, and a short search says so.
+        let safe = if self.options.forced {
+            Some(safe_moves(board))
+        } else {
+            None
+        };
+        let mut limits = limits;
+        let timed = limits.time.is_some() || limits.soft.is_some() || limits.nodes.is_some();
+        if safe.as_ref().is_some_and(|m| m.len() <= 1) && timed && limits.depth.is_none() {
+            limits.depth = Some(ONE_MOVE_DEPTH);
+        }
         let max_depth = limits.depth.unwrap_or(empties).clamp(1, empties);
 
         // Root order: centre first; refined after each iteration.
@@ -824,6 +874,9 @@ impl Engine {
             if root_moves.is_empty() {
                 root_moves = legal.clone();
             }
+        }
+        if let Some(m) = safe.filter(|m| m.len() == 1) {
+            root_moves = m;
         }
         root_moves.sort_by_key(|&c| (2 * c as i32 - (geo.cols as i32 - 1)).abs());
         info.best_move = Some(root_moves[0]);

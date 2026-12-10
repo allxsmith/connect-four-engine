@@ -43,6 +43,8 @@ to start another:
   wrong: up to half as long again.
 - **Best move standing** for four or more iterations: 15 to 30% less.
 - **Only one legal move**: a short search for the score, then play it.
+  With or without `tm`, a forced block gets the same treatment (see
+  [Search](./search.md#connect-four-pruning)).
 - It never starts an iteration that the hard limit would cut short, because a
   cut iteration is thrown away. It guesses the next iteration's cost from how
   much longer the last one took than the one before.

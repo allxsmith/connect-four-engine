@@ -49,8 +49,10 @@ fn off_by_default_and_when_off_nothing_runs() {
 #[test]
 fn pondering_makes_the_next_search_deeper() {
     let geo = Geometry::new(9, 9).unwrap();
-    // Red has played; Yellow (the opponent) is to move.
-    let opp = board(geo, "5,4,5,4,6,6,3");
+    // Red has played; Yellow (the opponent) is to move. Yellow's expected
+    // reply must leave Red more than one safe move, or Red's search is a
+    // short forced-move search either way.
+    let opp = board(geo, "5,5,4,6,3");
     let budget = Limits::nodes(20_000);
 
     let mut p = engine(geo);

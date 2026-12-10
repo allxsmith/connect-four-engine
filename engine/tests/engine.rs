@@ -822,3 +822,119 @@ mod book {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Bottom-row threats on every BGA size, and forced moves played at once.
+// ---------------------------------------------------------------------------
+
+/// Red's three on the bottom row with one end shut: Red 2, 3, 4, Yellow
+/// twice in column 1. Yellow must block at 5.
+const BOTTOM_THREE: &str = "2,1,3,1,4";
+/// A split three: Red 2, 3 and 5, Yellow twice in column 1. Yellow must fill 4.
+const BOTTOM_SPLIT_THREE: &str = "2,1,3,1,5";
+
+#[test]
+fn blocks_bottom_row_threes_on_every_bga_size_at_once() {
+    for geo in Geometry::bga_sizes() {
+        for (moves, block) in [(BOTTOM_THREE, 4), (BOTTOM_SPLIT_THREE, 3)] {
+            let b = Board::from_moves(geo, &parse_moves(moves).unwrap()).unwrap();
+            assert_eq!(b.side_to_move(), Color::Yellow);
+            assert_eq!(
+                c4engine::search::safe_moves(&b),
+                vec![block],
+                "{geo} {moves}"
+            );
+            let mut e = Engine::with_defaults(geo);
+            // A clock-sized budget: the forced block must not use it up.
+            let limits = Limits {
+                time: Some(std::time::Duration::from_secs(20)),
+                soft: Some(std::time::Duration::from_secs(10)),
+                ..Default::default()
+            };
+            let info = e.search(&b, limits);
+            assert_eq!(info.best_move, Some(block), "{geo} {moves}");
+            assert!(info.depth <= 8, "{geo} {moves}: depth {}", info.depth);
+            assert!(
+                info.elapsed < std::time::Duration::from_secs(2),
+                "{geo} {moves}: took {:?}",
+                info.elapsed
+            );
+            // And through the game layer, under each opening rule's moves.
+            let mut game = Game::new(geo, OpeningRule::Standard);
+            for c in parse_moves(moves).unwrap() {
+                game.apply(Action::Drop(c)).unwrap();
+            }
+            let c = choose_action(&mut e, &game, Limits::seconds(5.0));
+            assert_eq!(c.action, Action::Drop(block), "{geo} {moves}");
+        }
+    }
+}
+
+#[test]
+fn stops_an_open_two_on_the_bottom_row_on_every_bga_size() {
+    // Red 4 and 5 on the bottom row, Yellow once in column 1: unless Yellow
+    // takes 3 or 6, Red makes an open three and wins.
+    for geo in Geometry::bga_sizes() {
+        let b = Board::from_moves(geo, &parse_moves("4,1,5").unwrap()).unwrap();
+        let info = Engine::with_defaults(geo).search(&b, Limits::seconds(0.5));
+        assert!(
+            matches!(info.best_move, Some(2) | Some(5)),
+            "{geo}: {:?}",
+            info.best_move
+        );
+    }
+}
+
+#[test]
+fn safe_moves_are_the_block_or_the_moves_that_do_not_lose_at_once() {
+    // Against brute force: the one block of an opponent's win, or else the
+    // moves after which the opponent has no win to play. Positions where the
+    // side to move can win are skipped.
+    let mut rng = Rng::new(11);
+    for geo in Geometry::bga_sizes() {
+        let mut checked = 0;
+        while checked < 300 {
+            let mut b = Board::new(geo);
+            let plies = 4 + rng.below(geo.cells() / 2);
+            for _ in 0..plies {
+                let legal = b.legal_moves();
+                let c = legal[rng.below(legal.len())];
+                let mut t = b;
+                t.play(c);
+                if t.is_over() {
+                    break;
+                }
+                b = t;
+            }
+            if b.legal_moves().iter().any(|&c| b.is_winning_move(c)) {
+                continue;
+            }
+            // The opponent's wins if it were to move now.
+            let opp_wins: Vec<usize> = b
+                .legal_moves()
+                .into_iter()
+                .filter(|&c| {
+                    let cell = b.drop_cell(c);
+                    b.threats(b.side_to_move().other()) & cell != 0
+                })
+                .collect();
+            let brute: Vec<usize> = match opp_wins.len() {
+                // One win to block: blocking is the move, even if the
+                // opponent then wins on top of it.
+                1 => opp_wins,
+                0 => b
+                    .legal_moves()
+                    .into_iter()
+                    .filter(|&c| {
+                        let mut t = b;
+                        t.play(c);
+                        !t.legal_moves().iter().any(|&d| t.is_winning_move(d))
+                    })
+                    .collect(),
+                _ => vec![],
+            };
+            assert_eq!(c4engine::search::safe_moves(&b), brute, "{geo}\n{b}");
+            checked += 1;
+        }
+    }
+}
