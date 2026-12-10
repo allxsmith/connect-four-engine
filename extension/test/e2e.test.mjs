@@ -199,6 +199,9 @@ test('suggest mode shows the move and never plays it', async () => {
   assert.equal(await page.locator('.c4bga-suggest').count(), 1);
   // Auto can't be picked while the options don't allow it.
   assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  // "Play it" keeps its place in the row, greyed out, so nothing shifts.
+  assert.equal(await button(page, 'play').count(), 1);
+  assert.equal(await button(page, 'play').isDisabled(), true);
   await page.waitForTimeout(2500);
   assert.equal(await discCount(page), 0, 'suggest mode must not play');
   await page.close();
@@ -209,13 +212,17 @@ test('confirm mode plays only when "Play it" is pressed', async () => {
   const page = await table({ size: '6x7', rule: 'none', mode: 'Training' });
   await button(page, 'on').click();
   await flag(page).filter({ hasText: 'CONFIRM' }).waitFor();
-  await button(page, 'play').waitFor({ timeout: 30_000 });
+  await page
+    .locator('#c4bga-badge [data-c4bga="play"]:not([disabled])')
+    .waitFor({ timeout: 30_000 });
   assert.equal(await discCount(page), 0);
   await button(page, 'play').click();
   // Our disc, then the mock opponent's.
   await page.waitForFunction(
     () => document.querySelectorAll('#board .disc').length >= 2
   );
+  // On the opponent's turn the button stays in place, greyed out.
+  assert.equal(await button(page, 'play').count(), 1);
   await page.close();
 });
 
