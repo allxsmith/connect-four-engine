@@ -129,6 +129,32 @@
     return { ok, opponents, unlisted };
   }
 
+  /**
+   * Whether Auto (the helper playing its own moves) may be picked at a
+   * table, from the content script's gate for it: at Training tables, and
+   * at Arena tables where every opponent is on the approved list (the gate
+   * says so with arena and approved). Never in replays, at other rated
+   * tables, or at a table the helper is off at.
+   */
+  function autoPlayAllowed(gate) {
+    if (!gate || !gate.ok || gate.analysis) return false;
+    if (!gate.rated) return true;
+    return !!(gate.arena && gate.approved);
+  }
+
+  /**
+   * Whether two lists of opponents' names are the same people, in any order
+   * and whatever the case or spacing. Auto at an Arena table is for the
+   * opponents it was picked against: a different name, even an approved
+   * one, takes a new pick.
+   */
+  function sameOpponents(a, b) {
+    const norm = (list) =>
+      (Array.isArray(list) ? list : []).map(normalizeName).sort().join('\n');
+    if (!Array.isArray(a) || !Array.isArray(b) || !a.length) return false;
+    return norm(a) === norm(b);
+  }
+
   /** Seconds from a clock text: "1:21", "12:05", "1:02:03", "-0:05" (0). */
   function parseClock(text) {
     const s = String(text || '').trim();
@@ -428,6 +454,8 @@
     normalizeName,
     parseApproved,
     approvedOpponents,
+    autoPlayAllowed,
+    sameOpponents,
     parseClock,
     parseIncrement,
     clockArg,

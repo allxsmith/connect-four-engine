@@ -186,7 +186,7 @@ test('rated tables switch on only against approved opponents, and never auto-pla
   await setOptions({ allowAuto: false });
 });
 
-test('Arena tables (9x9 swap) switch on only against approved opponents, and never auto-play', async () => {
+test('Arena tables (9x9 swap) switch on only against approved opponents', async () => {
   await setOptions({ approvedOpponents: 'Uesugi Senya', allowAuto: true });
   let page = await table({
     size: '9x9',
@@ -215,9 +215,60 @@ test('Arena tables (9x9 swap) switch on only against approved opponents, and nev
     .locator('#c4bga-badge [data-c4bga="move"]')
     .filter({ hasText: /^Column \d+$/ })
     .waitFor({ timeout: 30_000 });
-  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
   await page.waitForTimeout(2000);
   assert.equal(await discCount(page), 0, 'suggest mode must not play');
+  await page.close();
+  await setOptions({ approvedOpponents: '', allowAuto: false });
+});
+
+test('Arena auto-play against an approved opponent, and off when the opponent changes', async () => {
+  // Without the option, Auto can't be picked even against an approved name.
+  await setOptions({ approvedOpponents: 'Uesugi Senya', allowAuto: false });
+  const arena = { size: '9x9', rule: 'swap', mode: 'Arena' };
+  let page = await table({ ...arena, opponent: 'uesugi senya' });
+  await button(page, 'on').click();
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  await page.close();
+
+  // With it, Auto plays at the Arena table, badge and Stop on show.
+  await setOptions({
+    approvedOpponents: 'Uesugi Senya\nDeep4_engine',
+    allowAuto: true,
+  });
+  page = await table({ ...arena, opponent: 'uesugi senya' });
+  await button(page, 'on').click();
+  assert.equal(await button(page, 'mode-auto').isDisabled(), false);
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  assert.equal(await button(page, 'stop').count(), 1);
+  await page.waitForFunction(
+    () => document.querySelectorAll('#board .disc').length >= 2,
+    null,
+    { timeout: 60_000 }
+  );
+  // The opponent becomes a stranger: the helper switches off.
+  await page.evaluate(() => {
+    const me = String(window.gameui.player_id);
+    for (const [id, p] of Object.entries(window.mock.players))
+      if (id !== me) p.name = 'Stranger';
+  });
+  await flag(page).filter({ hasText: 'OFF' }).waitFor();
+  assert.match(await badge(page).textContent(), /Off: Arena game/);
+  await page.close();
+
+  // The opponent becomes another approved name: Auto stops, back to suggest.
+  page = await table({ ...arena, opponent: 'uesugi senya' });
+  await button(page, 'on').click();
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  await page.evaluate(() => {
+    const me = String(window.gameui.player_id);
+    for (const [id, p] of Object.entries(window.mock.players))
+      if (id !== me) p.name = 'Deep4_engine';
+  });
+  await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
+  assert.match(await badge(page).textContent(), /Deep4_engine/);
   await page.close();
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });

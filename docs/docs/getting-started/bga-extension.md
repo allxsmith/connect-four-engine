@@ -61,9 +61,15 @@ thinking. Hover over it to see why.
 Auto has two locks. First tick **Let me pick Auto at a table** in the
 extension's options (it is off when you install). Then, at each table, pick
 **Auto** on the badge after switching it on. **Stop** goes back to suggest,
-and so does any doubt about the board or a click that didn't register. Auto
-is for Training tables only: at a rated table the **Auto** button stays
-greyed out, even against an approved opponent.
+and so does any doubt about the board or a click that didn't register.
+
+Auto is for Training tables, and for Arena tables where every opponent is on
+your [approved list](#rated-games-against-approved-opponents), so you can show
+a friend the engine playing by itself. At other rated (Normal mode) tables the
+**Auto** button stays greyed out, even against an approved opponent. At an
+Arena table Auto is for the opponent you picked it against: if their name
+can't be read or changes, even to another approved name, it goes back to
+suggest, and a name that's no longer approved switches the helper off.
 
 ## Thinking on the opponent's time
 
@@ -94,7 +100,9 @@ DadPlays, on your approved list", with **Turn on for this game**, and at an
 Arena table "Arena game against DadPlays, on your approved list". It switches
 on only when every opponent at the table is on the list, and stays off with
 "Off: rated game" (or "Off: Arena game") against anyone else, or when it
-can't read the opponent's name. There it suggests, or confirms with **Play it**; it never auto-plays.
+can't read the opponent's name. At a rated table it suggests, or confirms with
+**Play it**, and never auto-plays. At an Arena table against approved names
+you can also pick **Auto**, once auto-play is allowed in the options.
 Taking a name off the list during a game switches the helper off at once.
 
 The list is kept in Chrome's synced storage, like the other settings. Empty
@@ -267,7 +275,8 @@ BGA page ── page.js (reads BGA's game object) ──▶ content.js ── "c
   replay read back move for move and checked with the engine), then loads the
   extension into Chromium against a mock BGA table: suggest never plays,
   rated and Arena tables stay off unless the opponent is on the approved
-  list (and then never auto-play), auto-play needs both locks and wins whole games,
+  list (and then auto-play only at Arena tables, stopping when the opponent
+  changes), auto-play needs both locks and wins whole games,
   swap and pie decisions under both ways BGA can recolour, a misread board
   stops auto-play, and a finished game can be reviewed (but not one in
   progress). Then it does the same on the
