@@ -268,7 +268,12 @@ test('Arena auto-play against an approved opponent, and off when the opponent ch
       if (id !== me) p.name = 'Deep4_engine';
   });
   await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
-  assert.match(await badge(page).textContent(), /Deep4_engine/);
+  // Still on, and Auto can be picked again by hand against the new name.
+  assert.equal(
+    await button(page, 'mode-auto').getAttribute('aria-pressed'),
+    'false'
+  );
+  assert.equal(await button(page, 'mode-auto').isDisabled(), false);
   await page.close();
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });
