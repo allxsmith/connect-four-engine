@@ -73,6 +73,7 @@ search can be measured against the search without it in one binary:
 | `endgame`      | auto    | prove the position first with this many empty cells or fewer: a number, `auto` (each size's own) or `off` (see below) |
 | `tm`           | off     | smart use of the clock: more time on hard moves, less on settled ones ([Time manager](./time-manager.md))             |
 | `tm-base`      | 90      | with `tm`, the share of the soft limit (percent) after which a move of normal difficulty starts no new iteration      |
+| `forced`       | on      | play a forced move (the only move that does not lose at once) after a short search of that move alone                 |
 
 `classic` is the search before issue #22: every option off. A test checks
 that it searches exactly the same nodes and finds the same moves and scores
@@ -203,6 +204,11 @@ Some moves need no search at all:
 - **Play a forced block without spending depth**: when the opponent threatens
   to win at once, the only move is to block, and it does not count against
   the search depth.
+- **Play a forced move at once** (`forced`): when only one move does not
+  lose at once, usually a block, the root searches that move alone, and on a
+  clock only to depth 8 for its score. Before this, a forced block still got
+  the full time for a move, 6 to 11 seconds at BGA's 180 + 5 clock, because
+  the search kept going over the other moves to prove they lose.
 - **Never play directly under an opponent threat**, which would hand them the
   cell they need.
 

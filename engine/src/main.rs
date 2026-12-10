@@ -76,9 +76,10 @@ Common options: --hash MB (default 64), --depth N, --verbose,
   --book builtin|none|PATH (opening book; the built-in one by default),
   --search default|classic[,name=value...] (search features: lmr, lmr-depth,
   lmr-moves, aspiration, killers, two-way-hash, threads, endgame=auto|off|N,
-  tm=on|off (smart use of the clock, off by default), tm-base=PERCENT;
+  tm=on|off (smart use of the clock, off by default), tm-base=PERCENT,
+  forced=on|off (play a forced block at once, on by default);
   classic is the search before late move reductions, killers, two-way hash
-  buckets and the endgame solver),
+  buckets, the endgame solver and forced moves),
   --eval classic|net|PATH (the evaluation: weighted features, the size's
   built-in network, or a network file from c4 tune net).
   --swap-table builtin|none|PATH (measured pie and swap results that decide
