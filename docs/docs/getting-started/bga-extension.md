@@ -39,7 +39,8 @@ yours, and a rated game it helped in still counts on both players' ratings.
   [Game review](#game-review)).
 - **Nothing hidden.** The badge is on the page the whole time it runs, and
   in auto-play it turns red and says AUTO-PLAY ON. There is no fake human
-  timing: auto-play moves as soon as the engine has answered.
+  timing: auto-play moves as soon as the engine has answered, except for a
+  fixed pause (see [The fixed pause](#the-fixed-pause)).
 - **It stops on a doubt.** If the board doesn't add up (a disc it can't
   place, a colour count that's off, a size that doesn't match the table's
   options), or BGA asks for a colour switch when the opening rule says it
@@ -70,6 +71,17 @@ a friend the engine playing by itself. At other rated (Normal mode) tables the
 Arena table Auto is for the opponent you picked it against: if their name
 can't be read or changes, even to another approved name, it goes back to
 suggest, and a name that's no longer approved switches the helper off.
+
+### The fixed pause
+
+So the board doesn't jump the instant your opponent moves, every auto-played
+move takes at least **1 second**, counted from when the engine starts on it.
+Only quick moves (book moves, forced blocks) wait; a move the engine thinks
+about for longer plays as soon as it's ready. The pause is the same every
+move, never random, and while it waits the badge says "Fixed pause: every
+move takes at least 1 s". There's no pause when your clock is under 30
+seconds. Change it, or set 0 for none, under **Fixed pause** in the
+extension's options (up to 10 seconds).
 
 ## Thinking on the opponent's time
 

@@ -18,7 +18,11 @@
 //   it in the extension's options and picked it at this table; it shows a
 //   red AUTO-PLAY ON badge and a Stop button the whole time.
 // - The badge is always on the page while it runs: nothing is hidden, and
-//   there is no fake human timing.
+//   there is no fake human timing. Auto plays as soon as the engine has
+//   answered, except that each move takes at least a fixed pause (1 second
+//   by default, set in the options, 0 for none). The pause is the same every
+//   move, never random, the badge says when it is pausing, and there is no
+//   pause when your clock is low (C.autoPauseMs).
 // - Once a game is over (BGA's end of game, or a four or a full board on
 //   the page), any game, rated or not, can be reviewed: the engine goes
 //   through the moves and marks the mistakes. Never while a game is on.
@@ -36,6 +40,7 @@
     ruleOverride: '',
     keepLogs: true,
     approvedOpponents: '',
+    autoPauseSeconds: 1,
     reviewSeconds: 0.5,
     ponder: true,
   };
@@ -61,6 +66,7 @@
   let problem = null; // {text, since}
   let engineTable = null;
   let pondering = null; // the game the engine is pondering, if any
+  let pauseTimer = null; // Auto's fixed pause before a quick move
 
   chrome.storage.sync.get(DEFAULTS).then((s) => {
     settings = { ...DEFAULTS, ...s };
@@ -195,11 +201,19 @@
     return settings.ruleOverride || C.parseRule(s.rule && s.rule.label);
   }
 
-  function myClock(s) {
+  /** Seconds left on your clock, or null when the page shows none. */
+  function myClockSeconds(s) {
     if (!s.playerId) return null;
     const el = document.getElementById(`timeToThink_${s.playerId}`);
-    const secs = el ? C.parseClock(el.textContent) : null;
-    return C.clockArg(secs, C.parseIncrement(s.speed && s.speed.label));
+    return el ? C.parseClock(el.textContent) : null;
+  }
+
+  function myClock(s) {
+    if (!s.playerId) return null;
+    return C.clockArg(
+      myClockSeconds(s),
+      C.parseIncrement(s.speed && s.speed.label)
+    );
   }
 
   function findButton(re) {
@@ -322,14 +336,35 @@
     const key = C.positionKey(pos) + (g.analysis ? '|a' : '');
     if (suggestion && suggestion.key === key) {
       table.status = '';
+      table.pausing = null;
       mark(suggestion);
-      render();
       if (
         table.mode === 'auto' &&
         !g.analysis &&
         (!played || played.key !== key)
-      )
+      ) {
+        // The fixed pause: a quick move waits until it has taken at least
+        // the pause from the options. Same length every move, shown on the
+        // badge, none on a low clock.
+        const wait = C.autoPauseMs(
+          settings.autoPauseSeconds,
+          Date.now() - (suggestion.startedAt || 0),
+          myClockSeconds(s)
+        );
+        if (wait > 0) {
+          table.pausing = Number(settings.autoPauseSeconds);
+          if (!pauseTimer)
+            pauseTimer = setTimeout(() => {
+              pauseTimer = null;
+              update();
+            }, wait);
+          return render();
+        }
+        render();
         play(suggestion);
+        return;
+      }
+      render();
       return;
     }
     // A new position: the last suggestion is spent. Keeping it would make the
@@ -425,6 +460,7 @@
 
   async function think(s, pos, key, analysis) {
     request = key;
+    const startedAt = Date.now();
     const words = `${pos.size} ${pos.rule}`;
     const moves = pos.actions.join(' ');
     const clock = analysis ? null : myClock(s);
@@ -447,7 +483,7 @@
         result = { ...next, decided: 'keep' };
       }
       if (request !== key) return;
-      suggestion = { key, action, column, result, pos };
+      suggestion = { key, action, column, result, pos, startedAt };
       logEvent({
         suggested: action === 'keep' ? `keep, ${column}` : action,
         result,
@@ -1085,7 +1121,13 @@
         el(
           'div',
           { class: 'c4bga-detail', 'data-c4bga': 'detail' },
-          sug ? C.describe(sug.result) : g.analysis ? g.label : ''
+          sug
+            ? table.pausing && auto
+              ? `Fixed pause: every move takes at least ${table.pausing} s · ${C.describe(sug.result)}`
+              : C.describe(sug.result)
+            : g.analysis
+              ? g.label
+              : ''
         )
       );
       if (problem && table.status === problem.text) {

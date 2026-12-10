@@ -455,3 +455,23 @@ test('the same opponents, in any order, case or spacing', () => {
   assert.equal(same(null, ['A']), false);
   assert.equal(same(['A'], undefined), false);
 });
+
+test("Auto's fixed pause: every move takes at least the set time", () => {
+  const wait = C4BGA.autoPauseMs;
+  // A quick move (book, forced) waits out the rest of the pause.
+  assert.equal(wait(1, 100, null), 900);
+  assert.equal(wait(1, 0, 180), 1000);
+  // A move that already took the pause or longer doesn't wait.
+  assert.equal(wait(1, 1000, 180), 0);
+  assert.equal(wait(1, 6500, 180), 0);
+  // Off at 0 or when unset; capped at 10 seconds.
+  assert.equal(wait(0, 0, null), 0);
+  assert.equal(wait(undefined, 0, null), 0);
+  assert.equal(wait(60, 0, null), 10_000);
+  // Never on a low clock.
+  assert.equal(wait(1, 0, C4BGA.LOW_CLOCK_SECONDS - 1), 0);
+  assert.equal(wait(1, 0, C4BGA.LOW_CLOCK_SECONDS), 1000);
+  // The same length every time: no randomness.
+  const runs = new Set(Array.from({ length: 50 }, () => wait(2, 250, 120)));
+  assert.deepEqual([...runs], [1750]);
+});
