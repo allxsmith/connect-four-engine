@@ -199,6 +199,33 @@ test('rated and Arena practice tables switch on only against approved opponents,
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });
 
+// The fixed pause: every auto-played move takes at least the set time, even
+// a book move the engine answers at once, and the badge says it's pausing.
+test("auto-play's fixed pause: each move takes at least the set time", async () => {
+  await setOptions({ allowAuto: true, autoPauseSeconds: 2 });
+  const page = await practice({ size: '6x7', rule: 'none', seat: 'first' });
+  await button(page, 'on').click();
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  await page
+    .locator('#c4bga-badge [data-c4bga="detail"]')
+    .filter({ hasText: /Fixed pause: every move takes at least 2 s/ })
+    .waitFor({ timeout: 30_000 });
+  await page.waitForFunction(() => window.practiceTimes.length >= 6, null, {
+    timeout: 60_000,
+  });
+  // The opponent answers in about 50 ms; our moves wait out the pause.
+  const gaps = await page.evaluate(() =>
+    window.practiceTimes.slice(1, 6).map((t, i) => t - window.practiceTimes[i])
+  );
+  assert.ok(
+    gaps.filter((g) => g >= 1900).length >= 2,
+    `no 2 second pauses: ${gaps.map(Math.round).join(', ')}`
+  );
+  await page.close();
+  await setOptions({ allowAuto: false, autoPauseSeconds: 1 });
+});
+
 // After each move auto-play checks, 5 seconds on, that the move registered.
 // A think on the next move that runs past that check (as on a clock, once
 // out of the book) must not read as a move the table never took.

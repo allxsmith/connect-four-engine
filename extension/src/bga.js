@@ -155,6 +155,24 @@
     return norm(a) === norm(b);
   }
 
+  /** Below this many seconds on your clock, Auto never pauses. */
+  const LOW_CLOCK_SECONDS = 30;
+
+  /**
+   * How long Auto still waits before playing a move, in ms. Each move takes
+   * at least the fixed pause set in the options (pauseSeconds: 0 for none,
+   * 10 at most), counted from when the engine started on it, so only quick
+   * moves (book moves, forced blocks) wait. The pause is the same every time,
+   * never random, the badge shows it, and there is none when the clock
+   * (clockSeconds, null when there is no clock) is below LOW_CLOCK_SECONDS.
+   */
+  function autoPauseMs(pauseSeconds, thoughtMs, clockSeconds) {
+    const pause = Math.min(10, Math.max(0, Number(pauseSeconds) || 0)) * 1000;
+    if (!pause) return 0;
+    if (clockSeconds != null && clockSeconds < LOW_CLOCK_SECONDS) return 0;
+    return Math.max(0, Math.round(pause - Math.max(0, Number(thoughtMs) || 0)));
+  }
+
   /** Seconds from a clock text: "1:21", "12:05", "1:02:03", "-0:05" (0). */
   function parseClock(text) {
     const s = String(text || '').trim();
@@ -456,6 +474,8 @@
     approvedOpponents,
     autoPlayAllowed,
     sameOpponents,
+    autoPauseMs,
+    LOW_CLOCK_SECONDS,
     parseClock,
     parseIncrement,
     clockArg,

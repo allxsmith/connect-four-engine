@@ -7,6 +7,7 @@ const DEFAULTS = {
   ruleOverride: '',
   keepLogs: true,
   approvedOpponents: '',
+  autoPauseSeconds: 1,
   reviewSeconds: 0.5,
   ponder: true,
 };
@@ -19,6 +20,7 @@ async function load() {
   $('allowAuto').checked = !!s.allowAuto;
   $('startMode').value = s.startMode;
   $('thinkSeconds').value = s.thinkSeconds;
+  $('autoPauseSeconds').value = s.autoPauseSeconds;
   $('reviewSeconds').value = s.reviewSeconds;
   $('ponder').checked = s.ponder !== false;
   $('ruleOverride').value = s.ruleOverride;
@@ -51,10 +53,16 @@ async function save() {
     10,
     Math.max(0.1, Number($('reviewSeconds').value) || DEFAULTS.reviewSeconds)
   );
+  const pause = $('autoPauseSeconds').value.trim();
+  const pauseSecs =
+    pause === ''
+      ? DEFAULTS.autoPauseSeconds
+      : Math.min(10, Math.max(0, Number(pause) || 0));
   await chrome.storage.sync.set({
     allowAuto: $('allowAuto').checked,
     startMode: $('startMode').value,
     thinkSeconds: secs,
+    autoPauseSeconds: pauseSecs,
     reviewSeconds: review,
     ponder: $('ponder').checked,
     ruleOverride: $('ruleOverride').value,
@@ -68,6 +76,7 @@ for (const id of [
   'allowAuto',
   'startMode',
   'thinkSeconds',
+  'autoPauseSeconds',
   'reviewSeconds',
   'ponder',
   'ruleOverride',
