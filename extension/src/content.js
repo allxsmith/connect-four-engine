@@ -8,8 +8,11 @@
 //   at, at rated or Arena tables where every opponent is on your approved
 //   list in the options, or in replays (analysis only). Other rated and
 //   Arena tables, and unknown ones, get an "off" badge and nothing else.
-// - At rated and Arena tables it suggests or confirms only: Auto stays at
-//   Training tables.
+// - Auto is for Training tables, and for Arena tables where every opponent
+//   is on your approved list (to show a friend the engine playing). At
+//   other rated tables it suggests or confirms only. At an Arena table Auto
+//   is for the opponents it was picked against: if the names can't be read,
+//   or change, even to another approved name, it drops back to suggest.
 // - Suggest mode (the default) only shows the move. Confirm mode adds a
 //   "Play it" button. Auto mode plays by itself, and only when you allowed
 //   it in the extension's options and picked it at this table; it shows a
@@ -159,8 +162,9 @@
           ? 'Practice board (Training mode)'
           : 'Training mode table',
       };
-    // Arena games are rated too: both go by the approved list, and both
-    // stay suggest and Play it only.
+    // Arena games are rated too: both go by the approved list. Rated tables
+    // stay suggest and Play it only; Arena tables against approved names
+    // may also auto-play (see C.autoPlayAllowed).
     if (mode === 'rated' || mode === 'arena') {
       const arena = mode === 'arena';
       const check = C.approvedOpponents(
@@ -179,6 +183,8 @@
         analysis: false,
         rated: true,
         arena,
+        approved: true,
+        opponents: check.opponents,
         label: `${PRACTICE ? `Practice board: ${kind}` : arena ? 'Arena' : 'Rated'} game against ${check.opponents.join(', ')}, on your approved list`,
       };
     }
@@ -231,7 +237,21 @@
       stopPonder();
       logEvent({ off: true, why: g.label });
     }
-    if (g.rated && table.mode === 'auto') table.mode = 'suggest';
+    // Auto drops back to suggest the moment it stops fitting this table: Auto
+    // isn't allowed here any more, or, at a rated or Arena table, the
+    // opponents aren't the ones it was picked against.
+    if (table.mode === 'auto') {
+      const why = !C.autoPlayAllowed(g)
+        ? 'auto-play is not allowed at this table'
+        : g.rated && !C.sameOpponents(table.autoOpponents, g.opponents)
+          ? 'the opponent changed'
+          : null;
+      if (why) {
+        table.mode = 'suggest';
+        table.autoOpponents = null;
+        logEvent({ autoStopped: why });
+      }
+    }
     if (table.review) {
       // The review has the badge; the game is over.
       stopPonder();
@@ -493,15 +513,22 @@
     render();
   }
 
-  /** Auto-play is for Training tables only, never rated ones. */
+  /**
+   * Auto-play needs the option ticked, and a table it fits: Training, or
+   * Arena against approved opponents only (C.autoPlayAllowed).
+   */
   function autoAllowed() {
-    return !!settings.allowAuto && !(table && table.gate && table.gate.rated);
+    return !!settings.allowAuto && !!table && C.autoPlayAllowed(table.gate);
   }
 
   function setMode(mode) {
     if (mode === 'auto' && !autoAllowed()) return;
     table.mode = mode;
-    if (mode === 'auto') played = null;
+    if (mode === 'auto') {
+      played = null;
+      // At an Arena table, Auto is for these opponents only.
+      table.autoOpponents = (table.gate && table.gate.opponents) || [];
+    }
     logEvent({ mode });
     update();
   }
@@ -1084,8 +1111,8 @@
               disabled: !autoAllowed(),
               title: autoAllowed()
                 ? 'Play moves by itself at this table'
-                : g.rated
-                  ? 'Auto-play is for Training tables only'
+                : !C.autoPlayAllowed(g)
+                  ? 'Auto-play is for Training tables, and Arena tables against your approved list'
                   : "Allow auto-play in the extension's options first",
               onclick: () => setMode('auto'),
             },
@@ -1202,6 +1229,7 @@
       practice: PRACTICE,
       gameMode: snap && snap.mode ? snap.mode.label : null,
       rated: !!(table.gate && table.gate.rated),
+      arena: !!(table.gate && table.gate.arena),
       rule: snap ? ruleOf(snap) : null,
       size: null,
       events: [],

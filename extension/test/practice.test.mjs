@@ -153,7 +153,7 @@ test('confirm mode plays on "Play it", and the table answers', async () => {
   await page.close();
 });
 
-test('rated and Arena practice tables switch on only against approved opponents', async () => {
+test('rated and Arena practice tables switch on only against approved opponents, and Auto only at Arena ones', async () => {
   await setOptions({ approvedOpponents: '', allowAuto: true });
   let page = await practice({ mode: 'rated', botName: 'DadPlays' });
   await flag(page).filter({ hasText: 'OFF' }).waitFor();
@@ -172,21 +172,29 @@ test('rated and Arena practice tables switch on only against approved opponents'
   assert.equal(await button(page, 'mode-auto').isDisabled(), true);
   await page.close();
 
-  // Arena: a stranger stays off, an approved name switches on, no auto.
+  // Arena: a stranger stays off; an approved name switches on, and Auto
+  // can be picked there (for showing the engine to a friend).
   page = await practice({ mode: 'arena', botName: 'Stranger' });
   await flag(page).filter({ hasText: 'OFF' }).waitFor();
   assert.equal(await button(page, 'on').count(), 0);
   assert.match(await badge(page).textContent(), /Off: Arena game/);
   await page.close();
 
-  page = await practice({ mode: 'arena', botName: 'DadPlays' });
+  page = await practice({ mode: 'arena', botName: 'DadPlays', size: '6x7' });
   assert.match(
     await badge(page).textContent(),
     /Practice board: Arena game against DadPlays/
   );
   await button(page, 'on').click();
   await flag(page).filter({ hasText: 'SUGGEST' }).waitFor();
-  assert.equal(await button(page, 'mode-auto').isDisabled(), true);
+  assert.equal(await button(page, 'mode-auto').isDisabled(), false);
+  await button(page, 'mode-auto').click();
+  await flag(page).filter({ hasText: 'AUTO-PLAY ON' }).waitFor();
+  await page.waitForFunction(
+    () => document.querySelectorAll('#board .disc').length >= 2,
+    null,
+    { timeout: 60_000 }
+  );
   await page.close();
   await setOptions({ approvedOpponents: '', allowAuto: false });
 });

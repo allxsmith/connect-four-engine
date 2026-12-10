@@ -409,3 +409,49 @@ test(
     assert.match(out.action, /^\d+$/);
   }
 );
+
+test('auto-play: Training tables, and Arena tables against approved names only', () => {
+  const ok = C4BGA.autoPlayAllowed;
+  // Training (the gate has no rated flag).
+  assert.equal(ok({ ok: true, analysis: false }), true);
+  // Arena, every opponent approved.
+  assert.equal(
+    ok({ ok: true, analysis: false, rated: true, arena: true, approved: true }),
+    true
+  );
+  // Other rated tables, even against approved names: suggest and Play it only.
+  assert.equal(
+    ok({
+      ok: true,
+      analysis: false,
+      rated: true,
+      arena: false,
+      approved: true,
+    }),
+    false
+  );
+  // An Arena gate that doesn't say the opponents are approved.
+  assert.equal(
+    ok({ ok: true, analysis: false, rated: true, arena: true }),
+    false
+  );
+  // Off tables (strangers, unknown mode, watching), replays, no gate.
+  assert.equal(ok({ ok: false, label: 'Off: Arena game' }), false);
+  assert.equal(ok({ ok: true, analysis: true }), false);
+  assert.equal(ok(null), false);
+  assert.equal(ok(undefined), false);
+});
+
+test('the same opponents, in any order, case or spacing', () => {
+  const same = C4BGA.sameOpponents;
+  assert.equal(same(['Deep4_engine'], ['deep4_ENGINE']), true);
+  assert.equal(same(['Uesugi Senya'], ['uesugi senya']), true);
+  assert.equal(same(['A', 'B'], ['b', 'a']), true);
+  // Another name, even an approved one, isn't the same opponent.
+  assert.equal(same(['Deep4_engine'], ['RazarSharp']), false);
+  assert.equal(same(['A'], ['A', 'B']), false);
+  // Nothing to compare: never the same.
+  assert.equal(same([], []), false);
+  assert.equal(same(null, ['A']), false);
+  assert.equal(same(['A'], undefined), false);
+});
